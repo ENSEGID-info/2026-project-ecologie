@@ -1,18 +1,19 @@
 #Louisa
-def selectionner_stations_bassins(stations_geo: gpd.GeoDataFrame, chemin_bassins: str) -> gpd.GeoDataFrame:
-    """Conserve les stations localisées dans les bassins d'Ossau et du Saison.
-
+def calculer_bilan_couverture(table_biologique: pd.DataFrame) -> pd.DataFrame:
+    """Calcule le nombre de stations et d'années de mesure par indice et vallée.
     Parameters
     ----------
-    stations_geo : geopandas.GeoDataFrame
-        Stations géolocalisées en EPSG:2154.
-    chemin_bassins : str
-        Chemin du fichier des contours des bassins versants.
-
+    table_biologique : pandas.DataFrame
+        Table unique des mesures biologiques, avec date, station, indice et vallée.
     Returns
     -------
-    stations_bassins : geopandas.GeoDataFrame
-        Stations situées dans les bassins étudiés, en EPSG:2154.
+    bilan : pandas.DataFrame
+        Bilan de couverture par indice et vallée (stations et années disponibles).
     """
     pass
+
+
+
+
+
 
