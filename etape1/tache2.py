@@ -1,19 +1,20 @@
 #Louisa
-def rattacher_stations_reseau(stations: gpd.GeoDataFrame,
-                              chemin_bdtopage: str) -> gpd.GeoDataFrame:
-    """Associe chaque station au tronçon hydrographique BD TOPAGE le plus proche.
+def assembler_table_biologique(resultats: pd.DataFrame,
+                               stations_reseau: gpd.GeoDataFrame) -> pd.DataFrame:
+    """Associe les mesures biologiques aux informations de station, vallée et cours d'eau.
 
     Parameters
     ----------
-    stations : geopandas.GeoDataFrame
-        Stations biologiques en points (EPSG:2154).
-    chemin_bdtopage : str
-        Chemin du réseau de tronçons BD TOPAGE (EPSG:2154).
+    resultats : pandas.DataFrame
+        Résultats biologiques nettoyés, avec identifiant de station et date.
+    stations_reseau : geopandas.GeoDataFrame
+        Stations géolocalisées, vallée attribuée et cours d'eau rattaché.
 
     Returns
     -------
-    stations_reseau : geopandas.GeoDataFrame
-        Stations avec les attributs du tronçon hydrographique associé.
+    table_biologique : pandas.DataFrame
+        Table unique, une ligne par mesure, comprenant station, date, indice,
+        valeur, vallée et cours d'eau.
     """
     pass
 
