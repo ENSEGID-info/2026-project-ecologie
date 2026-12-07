@@ -1,18 +1,23 @@
 #Louisa
-def selectionner_stations_bassins(stations_geo: gpd.GeoDataFrame, chemin_bassins: str) -> gpd.GeoDataFrame:
-    """Conserve les stations localisées dans les bassins d'Ossau et du Saison.
+def attribuer_vallee_stations(stations: gpd.GeoDataFrame,
+                               chemin_bassins: str) -> gpd.GeoDataFrame:
+    """Attribue à chaque station le nom du bassin dans lequel elle se situe.
 
     Parameters
     ----------
-    stations_geo : geopandas.GeoDataFrame
-        Stations géolocalisées en EPSG:2154.
+    stations : geopandas.GeoDataFrame
+        Stations sélectionnées dans les bassins étudiés.
     chemin_bassins : str
-        Chemin du fichier des contours des bassins versants.
+        Chemin des contours des bassins, contenant le nom de chaque bassin.
 
     Returns
     -------
-    stations_bassins : geopandas.GeoDataFrame
-        Stations situées dans les bassins étudiés, en EPSG:2154.
+    stations_vallee : geopandas.GeoDataFrame
+        Stations avec un attribut vallée (Ossau_Oloron ou Saison_Mauleon).
     """
     pass
+
+
+
+
 
