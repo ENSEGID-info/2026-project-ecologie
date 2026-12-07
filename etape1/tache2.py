@@ -1,22 +1,17 @@
 #Louisa
-def assembler_table_biologique(resultats: pd.DataFrame,
-                               stations_reseau: gpd.GeoDataFrame) -> pd.DataFrame:
-    """Associe les mesures biologiques aux informations de station, vallée et cours d'eau.
-
+def calculer_bilan_couverture(table_biologique: pd.DataFrame) -> pd.DataFrame:
+    """Calcule le nombre de stations et d'années de mesure par indice et vallée.
     Parameters
     ----------
-    resultats : pandas.DataFrame
-        Résultats biologiques nettoyés, avec identifiant de station et date.
-    stations_reseau : geopandas.GeoDataFrame
-        Stations géolocalisées, vallée attribuée et cours d'eau rattaché.
-
+    table_biologique : pandas.DataFrame
+        Table unique des mesures biologiques, avec date, station, indice et vallée.
     Returns
     -------
-    table_biologique : pandas.DataFrame
-        Table unique, une ligne par mesure, comprenant station, date, indice,
-        valeur, vallée et cours d'eau.
+    bilan : pandas.DataFrame
+        Bilan de couverture par indice et vallée (stations et années disponibles).
     """
     pass
+
 
 
 
