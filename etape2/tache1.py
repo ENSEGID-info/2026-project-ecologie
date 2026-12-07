@@ -20,7 +20,24 @@ def charger_debits_station(stations, code_station: str) -> pd.Series:
     -------
     debits_m3s : pd.Series
         Débits moyens journaliers en m3/s associés à leurs dates.
-    """
+
+   
+   """
+   Q_sans_traitement = pd.read_csv(mettre chemin)
+   
+   colonne_debit = ""
+   
+   # On enlève les valeurs négatives:
+   Q=Q_sans_traitement[Q_sans_traitement[colonne_debit] <= 0]
+
+   
+   
+   
+   
+   
+   
+   
+   
     pass
 
 
