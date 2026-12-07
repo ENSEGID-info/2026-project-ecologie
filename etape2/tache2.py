@@ -1,5 +1,6 @@
 # Clara
 
+
 def tracer_comparaison_stations(debits_specifiques_par_station: dict,
                                 chemin_figure: str) -> None:
     """Trace la comparaison des stations en débit spécifique.
