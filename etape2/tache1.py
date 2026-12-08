@@ -87,6 +87,7 @@ def tracer_chronique_debits(debits_m3s: pd.Series, code_station: str,
 
 def calculer_debit_specifique(debits_m3s: pd.Series,
                               surface_bassin_km2: float) -> pd.Series:
+    # ¨Plutôt mettre en argument le chemin du fichier Debits_station_.... avec la surface des bassins versants dedans?
     """Convertit des débits en débits spécifiques.
 
     Divise le débit par la surface du bassin versant pour pouvoir comparer
