@@ -1,198 +1,168 @@
 #Louisa
+""Projet Écologie - SG1 : version simple et commentée.
+
+Bibliothèques utilisées :
+- pandas    : tableaux de données (DataFrame)
+- geopandas : pandas + une colonne "geometry" (points, lignes, polygones)
+"""
 import geopandas as gpd
 import pandas as pd
 
-CRS_LAMBERT93 = "EPSG:2154"
-
-# --- Noms de colonnes supposés (à adapter à tes données) ---
-COL_NOM_BASSIN = "nom_bassin"        # colonne du nom dans le fichier des bassins
-COL_STATION = "code_station"         # identifiant de station
-COL_DATE = "date"                    # date de prélèvement
-COL_INDICE = "indice"                # nom de l'indice biologique
-COL_VALEUR = "valeur"                # valeur de l'indice
-COL_VALLEE = "vallee"                # attribut créé par la fonction 2
-COL_COURS_EAU = "cours_eau"          # nom du cours d'eau (BD TOPAGE)
-
-BASSINS_ATTENDUS = ("Ossau_Oloron", "Saison_Mauleon")
+# Colonne qui identifie une station (à adapter à vos fichiers)"""
+COL_STATION = "code_station"
 
 
-def _lire_bassins(chemin_bassins: str) -> gpd.GeoDataFrame:
-    """Lit les bassins et les reprojette en EPSG:2154."""
+# ---------------------------------------------------------------------------
+# Fonction 1 : garder les stations qui sont dans les bassins
+# ---------------------------------------------------------------------------
+def selectionner_stations_bassins(stations_geo, chemin_bassins):
+#Conserve les stations localisées dans les bassins d'Ossau et du Saison.
+    # 1) On lit le fichier des contours (shapefile ou GeoPackage)
     bassins = gpd.read_file(chemin_bassins)
-    if bassins.crs is None:
-        raise ValueError("Le fichier des bassins n'a pas de CRS défini.")
-    return bassins.to_crs(CRS_LAMBERT93)
+
+    # 2) On s'assure que les contours sont en Lambert 93, comme les stations.
+    #    Pour comparer deux couches, elles doivent avoir le même CRS.
+    bassins = bassins.to_crs("EPSG:2154")
+
+    # 3) Jointure spatiale : on garde les stations situées DANS un bassin.
+    #    how="inner" -> on ne garde que les stations qui ont un bassin
+    #    predicate="within" -> le point doit être à l'intérieur du polygone
+    #    On ne prend que la géométrie des bassins pour ne pas ajouter de colonnes.
+    stations_bassins = gpd.sjoin(stations_geo, bassins[["geometry"]],
+                                 how="inner", predicate="within")
+
+    # 4) sjoin ajoute une colonne technique "index_right" : on l'enlève
+    stations_bassins = stations_bassins.drop(columns="index_right")
+
+    return stations_bassins
 
 
-def selectionner_stations_bassins(stations_geo: gpd.GeoDataFrame,
-                                  chemin_bassins: str) -> gpd.GeoDataFrame:
-    """Conserve les stations localisées dans les bassins d'Ossau et du Saison.
+# ---------------------------------------------------------------------------
+# Fonction 2 : dire dans quelle vallée est chaque station
+# ---------------------------------------------------------------------------
+def attribuer_vallee_stations(stations, chemin_bassins):
+    """Attribue à chaque station le nom du bassin dans lequel elle se situe."""
+    bassins = gpd.read_file(chemin_bassins).to_crs("EPSG:2154")
 
-    Parameters
-    ----------
-    stations_geo : geopandas.GeoDataFrame
-        Stations géolocalisées en EPSG:2154.
-    chemin_bassins : str
-        Chemin du fichier des contours des bassins versants.
+    # Petite fonction qui transforme le nom du contour en nom de vallée.
+    # On suppose que le fichier a une colonne "nom" (à adapter sinon).
+    def nom_vallee(nom):
+        nom = nom.lower()              # tout en minuscules pour comparer
+        if "ossau" in nom:
+            return "Ossau_Oloron"
+        elif "saison" in nom:
+            return "Saison_Mauleon"
+        else:
+            return "Inconnu"
 
-    Returns
-    -------
-    stations_bassins : geopandas.GeoDataFrame
-        Stations situées dans les bassins étudiés, en EPSG:2154.
-    """
-    bassins = _lire_bassins(chemin_bassins)
-    stations = stations_geo.to_crs(CRS_LAMBERT93)
+    # .apply() applique la fonction à chaque ligne de la colonne "nom"
+    bassins["vallee"] = bassins["nom"].apply(nom_vallee)
 
-    # Union des bassins pour éviter les doublons si un point est à la limite
-    # de deux polygones ; "intersects" inclut les stations sur la bordure.
-    contour = bassins.geometry.union_all()
-    masque = stations.geometry.intersects(contour)
+    # Jointure spatiale : cette fois how="left" garde toutes les stations
+    # (une station hors bassin aurait simplement une vallée vide)
+    stations_vallee = gpd.sjoin(stations, bassins[["vallee", "geometry"]],
+                                how="left", predicate="within")
+    stations_vallee = stations_vallee.drop(columns="index_right")
 
-    return stations.loc[masque].copy()
-
-
-def attribuer_vallee_stations(stations: gpd.GeoDataFrame,
-                              chemin_bassins: str) -> gpd.GeoDataFrame:
-    """Attribue à chaque station le nom du bassin dans lequel elle se situe.
-
-    Parameters
-    ----------
-    stations : geopandas.GeoDataFrame
-        Stations sélectionnées dans les bassins étudiés.
-    chemin_bassins : str
-        Chemin des contours des bassins, contenant le nom de chaque bassin.
-
-    Returns
-    -------
-    stations_vallee : geopandas.GeoDataFrame
-        Stations avec un attribut vallée (Ossau_Oloron ou Saison_Mauleon).
-    """
-    bassins = _lire_bassins(chemin_bassins)
-    if COL_NOM_BASSIN not in bassins.columns:
-        raise KeyError(f"Colonne '{COL_NOM_BASSIN}' absente du fichier des bassins.")
-
-    stations = stations.to_crs(CRS_LAMBERT93)
-    bassins = bassins[[COL_NOM_BASSIN, "geometry"]].rename(
-        columns={COL_NOM_BASSIN: COL_VALLEE}
-    )
-
-    jointure = gpd.sjoin(stations, bassins, how="left", predicate="intersects")
-
-    # Une station sur la limite de deux bassins peut être dupliquée :
-    # on garde la première correspondance.
-    jointure = jointure[~jointure.index.duplicated(keep="first")]
-    jointure = jointure.drop(columns="index_right")
-
-    # Avertissement si des noms inattendus apparaissent
-    inconnus = set(jointure[COL_VALLEE].dropna().unique()) - set(BASSINS_ATTENDUS)
-    if inconnus:
-        print(f"Attention : noms de bassins inattendus : {inconnus}")
-
-    return jointure
+    return stations_vallee
 
 
-def rattacher_stations_reseau(stations: gpd.GeoDataFrame,
-                              chemin_bdtopage: str) -> gpd.GeoDataFrame:
-    """Associe chaque station au tronçon hydrographique BD TOPAGE le plus proche.
-
-    Parameters
-    ----------
-    stations : geopandas.GeoDataFrame
-        Stations biologiques en points (EPSG:2154).
-    chemin_bdtopage : str
-        Chemin du réseau de tronçons BD TOPAGE (EPSG:2154).
-
-    Returns
-    -------
-    stations_reseau : geopandas.GeoDataFrame
-        Stations avec les attributs du tronçon hydrographique associé.
-    """
+# ---------------------------------------------------------------------------
+# Fonction 3 : trouver le tronçon de rivière le plus proche de chaque station
+# ---------------------------------------------------------------------------
+def rattacher_stations_reseau(stations, chemin_bdtopage):
+    """Associe chaque station au tronçon hydrographique BD TOPAGE le plus proche."""
     troncons = gpd.read_file(chemin_bdtopage)
-    if troncons.crs is None:
-        raise ValueError("Le réseau BD TOPAGE n'a pas de CRS défini.")
-    troncons = troncons.to_crs(CRS_LAMBERT93)
-    stations = stations.to_crs(CRS_LAMBERT93)
 
-    # Préfixe pour éviter les collisions de noms de colonnes
-    troncons = troncons.add_prefix("troncon_").set_geometry("troncon_geometry")
+    # sjoin_nearest : pour chaque point, cherche la ligne la plus proche.
+    # distance_col crée une colonne avec la distance (en mètres, car le
+    # Lambert 93 est en mètres).
+    stations_reseau = gpd.sjoin_nearest(stations, troncons, how="left",
+                                        distance_col="distance_troncon_m")
+    stations_reseau = stations_reseau.drop(columns="index_right")
 
-    jointure = gpd.sjoin_nearest(
-        stations,
-        troncons,
-        how="left",
-        distance_col="distance_troncon_m",
-    )
+    # Si une station est à égale distance de 2 tronçons, elle apparaît 2 fois.
+    # On garde la première ligne de chaque station.
+    stations_reseau = stations_reseau[~stations_reseau.index.duplicated(keep="first")]
 
-    # En cas d'ex æquo, on garde un seul tronçon par station
-    jointure = jointure[~jointure.index.duplicated(keep="first")]
-    jointure = jointure.drop(columns="index_right")
-
-    return jointure
+    return stations_reseau
 
 
-def assembler_table_biologique(resultats: pd.DataFrame,
-                               stations_reseau: gpd.GeoDataFrame) -> pd.DataFrame:
-    """Associe les mesures biologiques aux informations de station, vallée et cours d'eau.
+# ---------------------------------------------------------------------------
+# Fonction 4 : rassembler mesures + infos de station dans une seule table
+# ---------------------------------------------------------------------------
+def assembler_table_biologique(resultats, stations_reseau):
+    """Associe les mesures biologiques aux informations de station, vallée et cours d'eau."""
+    # On enlève la géométrie : on veut un simple tableau pandas
+    infos_stations = pd.DataFrame(stations_reseau.drop(columns="geometry"))
 
-    Parameters
-    ----------
-    resultats : pandas.DataFrame
-        Résultats biologiques nettoyés, avec identifiant de station et date.
-    stations_reseau : geopandas.GeoDataFrame
-        Stations géolocalisées, vallée attribuée et cours d'eau rattaché.
+    # merge = jointure de deux tableaux sur une colonne commune (comme un RECHERCHEV).
+    # how="inner" : on garde uniquement les mesures dont la station est dans les bassins.
+    table_biologique = resultats.merge(infos_stations, on=COL_STATION, how="inner")
 
-    Returns
-    -------
-    table_biologique : pandas.DataFrame
-        Table unique, une ligne par mesure, comprenant station, date, indice,
-        valeur, vallée et cours d'eau.
-    """
-    # Une seule ligne par station côté référentiel, sinon la jointure
-    # dupliquerait des mesures.
-    infos = pd.DataFrame(stations_reseau.drop(columns="geometry"))
-    infos = infos.drop_duplicates(subset=COL_STATION)
-
-    # "inner" : on ne garde que les mesures des stations des bassins étudiés
-    table = resultats.merge(infos, on=COL_STATION, how="inner",
-                            validate="many_to_one")
-
-    colonnes = [COL_STATION, COL_DATE, COL_INDICE, COL_VALEUR,
-                COL_VALLEE, COL_COURS_EAU]
-    manquantes = [c for c in colonnes if c not in table.columns]
-    if manquantes:
-        raise KeyError(f"Colonnes manquantes dans la table assemblée : {manquantes}")
-
-    return table[colonnes].reset_index(drop=True)
+    return table_biologique
 
 
-def calculer_bilan_couverture(table_biologique: pd.DataFrame) -> pd.DataFrame:
-    """Calcule le nombre de stations et d'années de mesure par indice et vallée.
+# ---------------------------------------------------------------------------
+# Fonction 5 : bilan du nombre de stations et d'années par indice et vallée
+# ---------------------------------------------------------------------------
+def calculer_bilan_couverture(table_biologique):
+    """Calcule le nombre de stations et d'années de mesure par indice et vallée."""
+    table = table_biologique.copy()    # copie pour ne pas modifier l'original
 
-    Parameters
-    ----------
-    table_biologique : pandas.DataFrame
-        Table unique des mesures biologiques, avec date, station, indice et vallée.
+    # On convertit la colonne date en vraie date, puis on extrait l'année
+    table["annee"] = pd.to_datetime(table["date"]).dt.year
 
-    Returns
-    -------
-    bilan : pandas.DataFrame
-        Bilan de couverture par indice et vallée (stations et années disponibles).
-    """
-    table = table_biologique.copy()
-    table["annee"] = pd.to_datetime(table[COL_DATE]).dt.year
+    # groupby : on regroupe les lignes par (indice, vallée)
+    # nunique : compte les valeurs différentes (stations distinctes, années distinctes)
+    bilan = table.groupby(["indice", "vallee"]).agg(
+        n_stations=(COL_STATION, "nunique"),
+        n_annees=("annee", "nunique"),
+    ).reset_index()    # remet indice et vallée en colonnes normales
 
-    bilan = (
-        table.groupby([COL_INDICE, COL_VALLEE])
-        .agg(
-            nb_stations=(COL_STATION, "nunique"),
-            nb_annees=("annee", "nunique"),
-            annee_min=("annee", "min"),
-            annee_max=("annee", "max"),
-            nb_mesures=(COL_VALEUR, "count"),
-        )
-        .reset_index()
-        .sort_values([COL_INDICE, COL_VALLEE])
-        .reset_index(drop=True)
-    )
     return bilan
- 
+
+
+# ---------------------------------------------------------------------------
+# Test avec des données inventées : python ecologie_sg1_simple.py
+# ---------------------------------------------------------------------------
+if __name__ == "__main__":
+    from shapely.geometry import Point, LineString, box
+
+    # Deux bassins carrés (coordonnées inventées, en mètres)
+    bassins = gpd.GeoDataFrame(
+        {"nom": ["Gave d'Ossau", "Saison"]},
+        geometry=[box(0, 0, 1000, 1000), box(1000, 0, 2000, 1000)],
+        crs="EPSG:2154")
+    bassins.to_file("bassins_test.gpkg", driver="GPKG")
+
+    # Deux rivières, une par bassin
+    reseau = gpd.GeoDataFrame(
+        {"id_troncon": ["T1", "T2"]},
+        geometry=[LineString([(0, 500), (1000, 500)]),
+                  LineString([(1000, 500), (2000, 500)])],
+        crs="EPSG:2154")
+    reseau.to_file("reseau_test.gpkg", driver="GPKG")
+
+    # Trois stations : S3 est hors des bassins
+    stations = gpd.GeoDataFrame(
+        {COL_STATION: ["S1", "S2", "S3"]},
+        geometry=[Point(500, 510), Point(1500, 480), Point(5000, 5000)],
+        crs="EPSG:2154")
+
+    s = selectionner_stations_bassins(stations, "bassins_test.gpkg")
+    print("Stations gardées :", list(s[COL_STATION]))          # S1, S2
+
+    s = attribuer_vallee_stations(s, "bassins_test.gpkg")
+    s = rattacher_stations_reseau(s, "reseau_test.gpkg")
+    print(s[[COL_STATION, "vallee", "id_troncon", "distance_troncon_m"]])
+
+    resultats = pd.DataFrame({
+        COL_STATION: ["S1", "S1", "S2", "S3"],
+        "date": ["2015-06-01", "2016-06-01", "2016-07-01", "2016-07-01"],
+        "indice": ["I2M2"] * 4,
+        "valeur": [0.5, 0.6, 0.7, 0.8]})
+
+    table = assembler_table_biologique(resultats, s)
+    print(table)                                   # S3 a disparu
+    print(calculer_bilan_couverture(table))
