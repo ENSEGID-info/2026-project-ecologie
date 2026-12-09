@@ -1,12 +1,13 @@
 # Gabriela
 import pandas as pd
 import numpy as np
+import matplotlib as plt
 
 
-def charger_debits_station(stations, code_station: str) -> pd.Series:
+def charger_debits_station(chemin_fichier) -> pd.Series:
     """Charge la chronique de débits journaliers d'une station.
 
-    Lit le fichier HydroPortail, garde la station demandée et supprime
+    Lit le fichier Excel, garde la station demandée et supprime
     les valeurs aberrantes comme les débits négatifs. On a donc les débits moyens quotidiens.
     
     Parameters
@@ -23,25 +24,21 @@ def charger_debits_station(stations, code_station: str) -> pd.Series:
 
    
    """
-   Q_sans_traitement = pd.read_csv(mettre chemin)
+    Q_sans_traitement = pd.read_csv(chemin_fichier, sep= ";", usecols=["Debit (m3/s)", "Date"])
    
-   colonne_debit = ""
+    colonne_debit = "Debit (m3/s)"
    
-   # On enlève les valeurs négatives:
-   Q=Q_sans_traitement[Q_sans_traitement[colonne_debit] <= 0]
-
+        # On enlève les valeurs négatives:
+    Q=Q_sans_traitement[Q_sans_traitement[colonne_debit] > 0]
    
+    debits_m3s = pd.Series(Q[colonne_debit].values, index=Q["Date"])
+    print("Yooo", Q_sans_traitement, Q)
    
-   
-   
-   
-   
-   
-   
-    pass
+    return debits_m3s
+       
 
 
-def calculer_periode_couverture(debits_m3s: pd.Series) -> dict:
+def calculer_periode_couverture(debits_m3s) -> dict:
     """Calcul de la période couverte lors d'une mesure de débits.
 
     Donne la première et la dernière date de mesure ainsi que la part
@@ -58,11 +55,37 @@ def calculer_periode_couverture(debits_m3s: pd.Series) -> dict:
         Indications du début de la mesure ("debut" avec pd.Timestamp) et de la fin ("fin" avec pd.Timestamp),
         du nombre de jours sans mesure ("n_jours" (int)) et du pourcentage de jours durant lesquels il n'y a pas eu de mesure ("part_manquante" (float entre 0 et 1)).
     """
-    pass
+    
+    
+    mesures = debits_m3s.dropna()
+    
+    # Dates de mesure (sans heure, sans doublon)
+    dates_mesurees = pd.DatetimeIndex(mesures.index).normalize().unique()
+    
+    debut = dates_mesurees.min()
+    fin = dates_mesurees.max()
+
+    # Nombre de jours calendaires entre le début et la fin (inclus)
+    n_jours_total = (fin - debut).days + 1
+
+    # Jours sans mesure = jours de la période - jours avec mesure
+    n_jours_sans_mesure = n_jours_total - len(dates_mesurees)
+    part_manquante = n_jours_sans_mesure / n_jours_total
+    
+    print("Helloooooo" , n_jours_total, n_jours_sans_mesure, part_manquante )
+    print(mesures, debits_m3s)
+
+    return {
+        "debut": debut,
+        "fin": fin,
+        "n_jours_sans_mesure": int(n_jours_sans_mesure),
+        "part_manquante": float(part_manquante),
+        }
 
 
-def tracer_chronique_debits(debits_m3s: pd.Series, code_station: str,
-                            chemin_figure: str) -> None:
+
+def tracer_chronique_debits(debits_m3s, ,
+                            chemin_figure) -> None:
     """Trace la variation des mesures de débits journaliers d'une station au cours du temps.
 
     Enregistrement de la figure dans un fichier image (png).
@@ -81,7 +104,25 @@ def tracer_chronique_debits(debits_m3s: pd.Series, code_station: str,
     -------
     None
     """
-    pass
+    
+    fig, ax = plt.subplots(figsize=(12, 5))
+
+    # Les NaN créent des "trous" dans la courbe : les jours sans mesure ne sont donc pas reliés
+    ax.plot(debits_m3s.index, debits_m3s.values, linewidth=0.8)
+
+    ax.set_title(f"Chronique des débits journaliers - Station {code_station}")
+    ax.set_xlabel("Date")
+    ax.set_ylabel("Débit (m³/s)")
+    ax.grid(True, alpha=0.3)
+
+    fig.autofmt_xdate()  # incline les dates pour les rendre lisibles
+    fig.tight_layout()
+
+    fig.savefig(chemin_figure, dpi=150)
+    
+    return None
+    
+
 
 
 
@@ -124,3 +165,9 @@ def calculer_regime_mensuel(debits_specifiques_lskm2: pd.Series) -> pd.Series:
         Débit spécifique moyen en L/s/km2 indexé au numéro de mois (janvier=1, février=2...).
     """
     pass
+
+
+
+
+debits_m3s = charger_debits_station("H:\\TD_info\\donnees\\Fichiers_Excel\\Debits\\Debits_station_6142920.csv")
+calculer_periode_couverture(debits_m3s)
