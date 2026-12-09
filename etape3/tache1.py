@@ -4,7 +4,7 @@ import pandas as pd
 import geopandas as gpd
 
 def charger_fichiers ()->:
-    
+    pass
 
 
 def associer_bio_hydro (station_vallee : gpd.GeoDataFrame,
@@ -12,8 +12,9 @@ def associer_bio_hydro (station_vallee : gpd.GeoDataFrame,
                         code_station : str,
                         surface_bassin_km2 : float) -> pd.DataFrame :
     
-    
-    
+    #je garde que les 2 colonnes de table_biologique qui m'intéressent
+    tab_asso_stat_bio_hydro = table_biologique[["station_bio", "cours_eau"]].copy()
+    #associer les bassins
     
     """Extrait chaque station reliée à son cours d'eau et son bassin dont la
     taille est comparée, et rassemble dans un même tableau d'association. 
@@ -43,9 +44,15 @@ def associer_bio_hydro (station_vallee : gpd.GeoDataFrame,
 def station_annee (table_biologique : pd.DataFrame,
                    indicateurs : pd.DataFrame) -> pd.DataFrame :
     
-    tab_indic_stat_annee = table_biologique[["station_bio","annee","indice"]].copy()    
-    indicateurs=indicateurs[["station_bio", "annee", "crues", "vcn10", "flux_MES"]]
-    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, indicateurs, on=["station_bio","annee"])
+    #je garde que les 3 colonnes de table_biologique qui m'intéressent
+    tab_indic_stat_annee = table_biologique[["station_bio","annee","indice"]].copy()
+    #je réduis indicateurs aux colonnes qui m'intéressent
+    indicateurs1=indicateurs[["station_bio", "annee", "crues", "vcn10", "flux_MES"]].copy()
+    #je combine les 2 tableaux créés avant joints sur le couple (station,année)
+    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, indicateurs1, on=["station_bio","annee"])
+    return tab_indic_stat_annee
+    
+    #☻il faudra sûrement renommer les colonnes (pas les mêmes que sg2)
     
     #for station in tab_indic_stat_annee["station_bio"]:
         #for annee in tab_indic_stat_annee["annee"].unique():
@@ -59,15 +66,9 @@ def station_annee (table_biologique : pd.DataFrame,
     table_biologique : pd.DataFrame
         Table unique, une ligne par mesure, comprenant station biologique,
         date, indice, valeur, vallée et cours d'eau.
-    crues : pd.DataFrame
-        Une ligne par crue, colonnes "date" (datetime, jour de la pointe),
-        "annee" (int) et "debit_pointe_m3s" (float en m3/s).
-    vcn10 : pd.DataFrame
-        Une ligne par année, colonnes "annee" (int) et "vcn10_m3s"
-        (float en m3/s).
-    mes_debit : pd.DataFrame
-        Colonnes "station", "date", "concentration_mgl" en mg/L et
-        "debit_m3s" en m3/s.
+    indicateurs : pd.DataFrame
+        Colonnes "station", "vallee", "annee", "n_crues" (int), "pointe_max_m3s" (m3/s),
+        "vcn10_m3s" (m3/s), "flux_t_an_km2" (t/an/km2).
 
     Returns
     -------
