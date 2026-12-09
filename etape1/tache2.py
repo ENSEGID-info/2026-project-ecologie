@@ -1,10 +1,10 @@
 #Louisa
-""Projet Écologie - SG1 : version simple et commentée.
+#Projet Écologie - SG1 : version simple et commentée.
 
-Bibliothèques utilisées :
-- pandas    : tableaux de données (DataFrame)
-- geopandas : pandas + une colonne "geometry" (points, lignes, polygones)
-"""
+#Bibliothèques utilisées :
+#- pandas    : tableaux de données (DataFrame)
+#- geopandas : pandas + une colonne "geometry" (points, lignes, polygones)
+
 import geopandas as gpd
 import pandas as pd
 
@@ -16,6 +16,20 @@ COL_STATION = "code_station"
 # Fonction 1 : garder les stations qui sont dans les bassins
 # ---------------------------------------------------------------------------
 def selectionner_stations_bassins(stations_geo, chemin_bassins):
+    """Conserve les stations localisées dans les bassins d'Ossau et du Saison.
+
+    Parameters
+    ----------
+    stations_geo : geopandas.GeoDataFrame
+        Stations géolocalisées en EPSG:2154.
+    chemin_bassins : str
+        Chemin du fichier des contours des bassins versants.
+
+    Returns
+    -------
+    stations_bassins : geopandas.GeoDataFrame
+        Stations situées dans les bassins étudiés, en EPSG:2154.
+    """
 #Conserve les stations localisées dans les bassins d'Ossau et du Saison.
     # 1) On lit le fichier des contours (shapefile ou GeoPackage)
     bassins = gpd.read_file(chemin_bassins)
@@ -41,6 +55,19 @@ def selectionner_stations_bassins(stations_geo, chemin_bassins):
 # Fonction 2 : dire dans quelle vallée est chaque station
 # ---------------------------------------------------------------------------
 def attribuer_vallee_stations(stations, chemin_bassins):
+    """
+    Parameters
+    ----------
+    stations : geopandas.GeoDataFrame
+        Stations sélectionnées dans les bassins étudiés.
+    chemin_bassins : str
+        Chemin des contours des bassins, contenant le nom de chaque bassin.
+
+    Returns
+    -------
+    stations_vallee : geopandas.GeoDataFrame
+        Stations avec un attribut vallée (Ossau_Oloron ou Saison_Mauleon).
+    """
     """Attribue à chaque station le nom du bassin dans lequel elle se situe."""
     bassins = gpd.read_file(chemin_bassins).to_crs("EPSG:2154")
 
@@ -71,7 +98,20 @@ def attribuer_vallee_stations(stations, chemin_bassins):
 # Fonction 3 : trouver le tronçon de rivière le plus proche de chaque station
 # ---------------------------------------------------------------------------
 def rattacher_stations_reseau(stations, chemin_bdtopage):
-    """Associe chaque station au tronçon hydrographique BD TOPAGE le plus proche."""
+    """Associe chaque station au tronçon hydrographique BD TOPAGE le plus proche.
+    Parameters
+   ----------
+   stations : geopandas.GeoDataFrame
+       Stations biologiques en points (EPSG:2154).
+   chemin_bdtopage : str
+       Chemin du réseau de tronçons BD TOPAGE (EPSG:2154).
+
+   Returns
+   -------
+   stations_reseau : geopandas.GeoDataFrame
+       Stations avec les attributs du tronçon hydrographique associé.
+   """
+   
     troncons = gpd.read_file(chemin_bdtopage)
 
     # sjoin_nearest : pour chaque point, cherche la ligne la plus proche.
@@ -92,7 +132,20 @@ def rattacher_stations_reseau(stations, chemin_bdtopage):
 # Fonction 4 : rassembler mesures + infos de station dans une seule table
 # ---------------------------------------------------------------------------
 def assembler_table_biologique(resultats, stations_reseau):
-    """Associe les mesures biologiques aux informations de station, vallée et cours d'eau."""
+    """Associe les mesures biologiques aux informations de station, vallée et cours d'eau.
+    Parameters
+   ----------
+   resultats : pandas.DataFrame
+       Résultats biologiques nettoyés, avec identifiant de station et date.
+   stations_reseau : geopandas.GeoDataFrame
+       Stations géolocalisées, vallée attribuée et cours d'eau rattaché.
+
+   Returns
+   -------
+   table_biologique : pandas.DataFrame
+       Table unique, une ligne par mesure, comprenant station, date, indice,
+       valeur, vallée et cours d'eau.
+   """
     # On enlève la géométrie : on veut un simple tableau pandas
     infos_stations = pd.DataFrame(stations_reseau.drop(columns="geometry"))
 
@@ -107,7 +160,17 @@ def assembler_table_biologique(resultats, stations_reseau):
 # Fonction 5 : bilan du nombre de stations et d'années par indice et vallée
 # ---------------------------------------------------------------------------
 def calculer_bilan_couverture(table_biologique):
-    """Calcule le nombre de stations et d'années de mesure par indice et vallée."""
+    """Calcule le nombre de stations et d'années de mesure par indice et vallée.
+    Parameters
+    ----------
+    table_biologique : pandas.DataFrame
+        Table unique des mesures biologiques, avec date, station, indice et vallée.
+
+    Returns
+    -------
+    bilan : pandas.DataFrame
+        Bilan de couverture par indice et vallée (stations et années disponibles).
+    """
     table = table_biologique.copy()    # copie pour ne pas modifier l'original
 
     # On convertit la colonne date en vraie date, puis on extrait l'année
@@ -123,46 +186,87 @@ def calculer_bilan_couverture(table_biologique):
     return bilan
 
 
-# ---------------------------------------------------------------------------
-# Test avec des données inventées : python ecologie_sg1_simple.py
-# ---------------------------------------------------------------------------
-if __name__ == "__main__":
-    from shapely.geometry import Point, LineString, box
 
-    # Deux bassins carrés (coordonnées inventées, en mètres)
-    bassins = gpd.GeoDataFrame(
-        {"nom": ["Gave d'Ossau", "Saison"]},
-        geometry=[box(0, 0, 1000, 1000), box(1000, 0, 2000, 1000)],
-        crs="EPSG:2154")
-    bassins.to_file("bassins_test.gpkg", driver="GPKG")
 
-    # Deux rivières, une par bassin
-    reseau = gpd.GeoDataFrame(
-        {"id_troncon": ["T1", "T2"]},
-        geometry=[LineString([(0, 500), (1000, 500)]),
-                  LineString([(1000, 500), (2000, 500)])],
-        crs="EPSG:2154")
-    reseau.to_file("reseau_test.gpkg", driver="GPKG")
 
-    # Trois stations : S3 est hors des bassins
-    stations = gpd.GeoDataFrame(
-        {COL_STATION: ["S1", "S2", "S3"]},
-        geometry=[Point(500, 510), Point(1500, 480), Point(5000, 5000)],
-        crs="EPSG:2154")
 
-    s = selectionner_stations_bassins(stations, "bassins_test.gpkg")
-    print("Stations gardées :", list(s[COL_STATION]))          # S1, S2
+#creation du fichier test
+def fichier_test():
+    """Fichier test synthétique du SG1 Écologie pour le SG2 (rendu 3).
 
-    s = attribuer_vallee_stations(s, "bassins_test.gpkg")
-    s = rattacher_stations_reseau(s, "reseau_test.gpkg")
-    print(s[[COL_STATION, "vallee", "id_troncon", "distance_troncon_m"]])
+    Fabrication à la main une petite table biologique fictive qui respecte le contrat :
+        - CSV, séparateur ";", décimale ".", UTF-8, avec en-tête
+        - dates AAAA-MM-JJ, valeur manquante = cellule vide
+        - coordonnées en Lambert 93 (EPSG:2154), en mètres
+    """
+    # 1) Les 3 stations inventées
+    #    code : (vallée, id du tronçon, cours d'eau, distance au tronçon (m), x, y)
+    stations = {
+        "S1": ("Ossau_Oloron",   "T_OSS_01", "Gave d'Ossau",        12.5, 425100.0, 6228400.0),
+        "S2": ("Ossau_Oloron",   "T_OSS_02", "Ruisseau du Valentin", 40.0, 418300.5, 6236900.0),
+        "S3": ("Saison_Mauleon", "T_SAI_01", "Saison",                8.0, 385200.0, 6261800.0),
+    }
+    
+    # 2) Les mesures : (station, indice, [(année, valeur), ...])
+    #    None = valeur manquante (sera écrite comme une cellule vide)
+    mesures = [
+        # I2M2 de S1 : augmente de +0.05 par an
+        ("S1", "I2M2", [(2018, 0.50), (2019, 0.55), (2020, 0.60), (2021, 0.65), (2022, 0.70)]),
+        # I2M2 de S2 : constant à 0.60, sauf 2020 manquante
+        ("S2", "I2M2", [(2018, 0.60), (2019, 0.60), (2020, None), (2021, 0.60), (2022, 0.60)]),
+        # I2M2 de S3 : diminue de -0.10 par an
+        ("S3", "I2M2", [(2018, 0.80), (2019, 0.70), (2020, 0.60), (2021, 0.50), (2022, 0.40)]),
+        # IPR (poissons) : seulement quelques années
+        ("S1", "IPR", [(2018, 10.0), (2019, 12.0), (2020, 14.0)]),
+        ("S3", "IPR", [(2020, 25.0), (2021, 20.0)]),
+    ]
+    
+    # 3) Construction du tableau, une ligne par mesure
+    lignes = []
+    for code, indice, series in mesures:
+        vallee, id_troncon, cours_eau, dist, x, y = stations[code]
+        for annee, valeur in series:
+            lignes.append({
+                "code_station": code,
+                "date": f"{annee}-06-15",       # format AAAA-MM-JJ
+                "indice": indice,+
+                "valeur": valeur,
+                "vallee": vallee,
+                "id_troncon": id_troncon,
+                "nom_cours_eau": cours_eau,
+                "distance_troncon_m": dist,
+                "x_l93": x,
+                "y_l93": y,
+            })
+    
+    table = pd.DataFrame(lignes)
+    
+    ## 4) Écriture du CSV exactement comme dans le contrat avec les bons parametres
+    table.to_csv("table_biologique_test.csv", sep=";", decimal=".",
+                 encoding="utf-8", index=False, na_rep="")
+    
+    # 5) Bilan de couverture calculé À LA MAIN (sans ordinateur) :
+    #    ce que calculer_bilan_couverture doit retrouver.
+    bilan_attendu = pd.DataFrame({
+        "indice":     ["I2M2", "I2M2", "IPR", "IPR"],
+        "vallee":     ["Ossau_Oloron", "Saison_Mauleon", "Ossau_Oloron", "Saison_Mauleon"],
+        "n_stations": [2, 1, 1, 1],
+        "n_annees":   [5, 5, 3, 2],
+    })
+    bilan_attendu.to_csv("bilan_attendu_test.csv", sep=";", decimal=".",
+                         encoding="utf-8", index=False)
+    
+    # 6) Vérification : on relit le CSV avec les paramètres du contrat
+    relu = pd.read_csv("table_biologique_test.csv", sep=";", decimal=".",
+                       encoding="utf-8", parse_dates=["date"])
+    assert len(relu) == 20                       # 15 mesures I2M2 + 5 mesures IPR
+    assert relu["valeur"].isna().sum() == 1      # une seule valeur manquante (S2, 2020)
+    assert str(relu["valeur"].dtype) == "float64"
+    print(relu.head(7))
+    print("Fichier test OK :", relu.shape[0], "lignes,", relu.shape[1], "colonnes")
+    
 
-    resultats = pd.DataFrame({
-        COL_STATION: ["S1", "S1", "S2", "S3"],
-        "date": ["2015-06-01", "2016-06-01", "2016-07-01", "2016-07-01"],
-        "indice": ["I2M2"] * 4,
-        "valeur": [0.5, 0.6, 0.7, 0.8]})
 
-    table = assembler_table_biologique(resultats, s)
-    print(table)                                   # S3 a disparu
-    print(calculer_bilan_couverture(table))
+
+
+
