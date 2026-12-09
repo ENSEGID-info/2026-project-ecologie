@@ -1,7 +1,7 @@
 # Gabriela
 import pandas as pd
 import numpy as np
-import matplotlib as plt
+import matplotlib.pyplot as plt
 
 
 def charger_debits_station(chemin_fichier) -> pd.Series:
@@ -32,8 +32,7 @@ def charger_debits_station(chemin_fichier) -> pd.Series:
     Q=Q_sans_traitement[Q_sans_traitement[colonne_debit] > 0]
    
     debits_m3s = pd.Series(Q[colonne_debit].values, index=Q["Date"])
-    print("Yooo", Q_sans_traitement, Q)
-   
+  
     return debits_m3s
        
 
@@ -72,9 +71,7 @@ def calculer_periode_couverture(debits_m3s) -> dict:
     n_jours_sans_mesure = n_jours_total - len(dates_mesurees)
     part_manquante = n_jours_sans_mesure / n_jours_total
     
-    print("Helloooooo" , n_jours_total, n_jours_sans_mesure, part_manquante )
-    print(mesures, debits_m3s)
-
+   
     return {
         "debut": debut,
         "fin": fin,
@@ -84,8 +81,7 @@ def calculer_periode_couverture(debits_m3s) -> dict:
 
 
 
-def tracer_chronique_debits(debits_m3s, ,
-                            chemin_figure) -> None:
+def tracer_chronique_debits(debits_m3s, chemin_figure, code_station) -> None:
     """Trace la variation des mesures de débits journaliers d'une station au cours du temps.
 
     Enregistrement de la figure dans un fichier image (png).
@@ -120,14 +116,13 @@ def tracer_chronique_debits(debits_m3s, ,
 
     fig.savefig(chemin_figure, dpi=150)
     
-    return None
+    return 
     
 
 
 
 
-def calculer_debit_specifique(debits_m3s: pd.Series,
-                              surface_bassin_km2: float) -> pd.Series:
+def calculer_debit_specifique(debits_m3s, surface_bassin_km2) -> pd.Series:
     # ¨Plutôt mettre en argument le chemin du fichier Debits_station_.... avec la surface des bassins versants dedans?
     """Convertit des débits en débits spécifiques.
 
@@ -146,7 +141,25 @@ def calculer_debit_specifique(debits_m3s: pd.Series,
     debits_specifiques_lskm2 : pd.Series
         Débits spécifiques journaliers associés aux dates.
     """
-    pass
+    
+    
+    # 1 m3/s = 1000 L/s, donc : (m3/s * 1000) / km2 = L/s/km2
+    debits_specifiques_lskm2 = pd.Series(
+    data=debits_m3s.values * 1000 / surface_bassin_km2,
+    index=debits_m3s.index,
+    name="debit_specifique_lskm2",)
+
+    return debits_specifiques_lskm2
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
 
 def calculer_regime_mensuel(debits_specifiques_lskm2: pd.Series) -> pd.Series:
@@ -171,3 +184,15 @@ def calculer_regime_mensuel(debits_specifiques_lskm2: pd.Series) -> pd.Series:
 
 debits_m3s = charger_debits_station("H:\\TD_info\\donnees\\Fichiers_Excel\\Debits\\Debits_station_6142920.csv")
 calculer_periode_couverture(debits_m3s)
+tracer_chronique_debits(debits_m3s, "H:\\TD_info\\donnees\\Figures\\Figures_variations_debits_temps", "6142920")
+debits_specifiques_lskm2 = calculer_debit_specifique(debits_m3s, 418)
+
+print (debits_specifiques_lskm2)
+
+
+
+
+
+
+
+
