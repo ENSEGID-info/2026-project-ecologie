@@ -3,10 +3,17 @@
 import pandas as pd
 import geopandas as gpd
 
+def charger_fichiers ()->:
+    
+
+
 def associer_bio_hydro (station_vallee : gpd.GeoDataFrame,
-                    table_biologique : pd.DataFrame,
-                    code_station : str,
-                    surface_bassin_km2 : float) -> pd.DataFrame :
+                        table_biologique : pd.DataFrame,
+                        code_station : str,
+                        surface_bassin_km2 : float) -> pd.DataFrame :
+    
+    
+    
     
     """Extrait chaque station reliée à son cours d'eau et son bassin dont la
     taille est comparée, et rassemble dans un même tableau d'association. 
@@ -34,9 +41,15 @@ def associer_bio_hydro (station_vallee : gpd.GeoDataFrame,
 
     
 def station_annee (table_biologique : pd.DataFrame,
-                   crues : pd.DataFrame,
-                   vcn10 : pd.DataFrame,
-                   mes_debit : pd.DataFrame) -> pd.DataFrame :
+                   indicateurs : pd.DataFrame) -> pd.DataFrame :
+    
+    tab_indic_stat_annee = table_biologique[["station_bio","annee","indice"]].copy()    
+    indicateurs=indicateurs[["station_bio", "annee", "crues", "vcn10", "flux_MES"]]
+    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, indicateurs, on=["station_bio","annee"])
+    
+    #for station in tab_indic_stat_annee["station_bio"]:
+        #for annee in tab_indic_stat_annee["annee"].unique():
+            #tab_indic_stat_annee["crues"][(tab_indic_stat_annee["station_bio"] == station) & (tab_indic_stat_annee["annee"]) == annee] = indicateurs["crues"][(indicateurs["station_bio"] == station) & (indicateurs["annee"]) == annee]
     
     """Extrait tous les indices et indicateurs pour chaque station et par année
     pour les regrouper dans un seul tableau.
