@@ -12,8 +12,9 @@ def associer_bio_hydro (station_vallee : gpd.GeoDataFrame,
                         code_station : str,
                         surface_bassin_km2 : float) -> pd.DataFrame :
     
-    
-    
+    #je garde que les 2 colonnes de table_biologique qui m'intéressent
+    tab_asso_stat_bio_hydro = table_biologique[["station_bio", "cours_eau"]].copy()
+    #associer les bassins
     
     """Extrait chaque station reliée à son cours d'eau et son bassin dont la
     taille est comparée, et rassemble dans un même tableau d'association. 
@@ -46,9 +47,10 @@ def station_annee (table_biologique : pd.DataFrame,
     #je garde que les 3 colonnes de table_biologique qui m'intéressent
     tab_indic_stat_annee = table_biologique[["station_bio","annee","indice"]].copy()
     #je réduis indicateurs aux colonnes qui m'intéressent
-    indicateurs=indicateurs[["station_bio", "annee", "crues", "vcn10", "flux_MES"]]
+    indicateurs1=indicateurs[["station_bio", "annee", "crues", "vcn10", "flux_MES"]].copy()
     #je combine les 2 tableaux créés avant joints sur le couple (station,année)
-    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, indicateurs, on=["station_bio","annee"])
+    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, indicateurs1, on=["station_bio","annee"])
+    return tab_indic_stat_annee
     
     #☻il faudra sûrement renommer les colonnes (pas les mêmes que sg2)
     
