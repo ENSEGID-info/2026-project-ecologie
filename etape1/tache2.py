@@ -267,6 +267,23 @@ def fichier_test():
     
 
 
+# Test
+if __name__ == "__main__":
+    
+    selectionner_stations_bassins(stations_geo, chemin_bassins)
+    #donne le resultat "station_bassin"
+    
+    attribuer_vallee_stations(stations, chemin_bassins)
+    #donne le resultat "station_vallees
+    
+    rattacher_stations_reseau(stations, chemin_bdtopage)
+    #donne le résultat "stations_reseau"
+    
+    assembler_table_biologique(resultats, stations_reseau)
+    #donne le résultat "table_biologique"
+    
+    calculer_bilan_couverture(table_biologique)
+    #donne le résultat "bilan": tableau fait à l'aide des fichiers créés au fur et à mesure pour former un fichier bilan
 
 
 
