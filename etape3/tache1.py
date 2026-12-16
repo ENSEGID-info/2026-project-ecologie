@@ -7,14 +7,17 @@ def charger_fichiers ()->:
     pass
 
 
-def associer_bio_hydro (station_vallee : gpd.GeoDataFrame,
-                        table_biologique : pd.DataFrame,
+def associer_bio_hydro (table_biologique : pd.DataFrame,
+                        station_vallee : gpd.GeoDataFrame,
                         code_station : str,
                         surface_bassin_km2 : float) -> pd.DataFrame :
     
-    #je garde que les 2 colonnes de table_biologique qui m'intéressent
-    tab_asso_stat_bio_hydro = table_biologique[["station_bio", "cours_eau"]].copy()
+    #je garde que les 3 colonnes de table_biologique qui m'intéressent
+    tab_asso_stat_bio_hydro = table_biologique[["code_station", "nom_cours_eau", "vallee"]].copy()
+    #je garde que les colonnes de  qui m'intéressent
+    
     #associer les bassins
+    
     
     """Extrait chaque station reliée à son cours d'eau et son bassin dont la
     taille est comparée, et rassemble dans un même tableau d'association. 
@@ -45,14 +48,13 @@ def station_annee (table_biologique : pd.DataFrame,
                    indicateurs : pd.DataFrame) -> pd.DataFrame :
     
     #je garde que les 3 colonnes de table_biologique qui m'intéressent
-    tab_indic_stat_annee = table_biologique[["station_bio","annee","indice"]].copy()
+    tab_indic_stat_annee = table_biologique[["code_station","annee","valeur"]].copy()
     #je réduis indicateurs aux colonnes qui m'intéressent
-    indicateurs1=indicateurs[["station_bio", "annee", "crues", "vcn10", "flux_MES"]].copy()
+    indicateurs1=indicateurs[["station", "annee", "n_crues", "vcn10_m3s", "flux_t_an_km2"]].copy()
     #je combine les 2 tableaux créés avant joints sur le couple (station,année)
-    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, indicateurs1, on=["station_bio","annee"])
+    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, indicateurs1, left_on=["code_station","annee"], right_on=["station","annee"]
     return tab_indic_stat_annee
     
-    #☻il faudra sûrement renommer les colonnes (pas les mêmes que sg2)
     
     #for station in tab_indic_stat_annee["station_bio"]:
         #for annee in tab_indic_stat_annee["annee"].unique():
