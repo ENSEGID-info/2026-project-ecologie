@@ -2,53 +2,17 @@
 
 import pandas as pd
 import geopandas as gpd
+import matplotlib.pyplot as plt
 
 def charger_fichiers ()->:
-    pass
+    
 
 
 def associer_bio_hydro (table_biologique : pd.DataFrame,
-                        station_vallee : gpd.GeoDataFrame,
-                        code_station : str,
-                        surface_bassin_km2 : float) -> pd.DataFrame :
-    
-    #je garde que les 3 colonnes de table_biologique qui m'intéressent
-    tab_asso_stat_bio_hydro = table_biologique[["code_station", "nom_cours_eau", "vallee"]].copy()
-    #je garde que les colonnes de  qui m'intéressent
-    
-    #associer les bassins
-    
+                        indicateurs : pd.DataFrame) -> pd.DataFrame :
     
     """Extrait chaque station reliée à son cours d'eau et son bassin dont la
     taille est comparée, et rassemble dans un même tableau d'association. 
-
-    Parameters
-    ----------
-    station_vallee : gpd.GeoDataFrame
-        Stations biologique avec un attribut bassin.
-    table_biologique : pd.DataFrame
-        Table unique, une ligne par mesure, comprenant station biologique,
-        date, indice, valeur, vallée et cours d'eau.
-    code_station : str
-        Code de la station hydrométrique.
-    surface_bassin_km2 : float
-        Surface du bassin versant de la station en km2.
-
-    Returns
-    -------
-    tab_asso_stat_bio_hydro : pd.DataFrame
-        Tableau associant chaque station biologique et la station
-        hydrométrique la plus pertinente, le même cours d’eau, et la taille 
-        du bassin.
-    """
-    pass
-
-    
-def station_annee (table_biologique : pd.DataFrame,
-                   indicateurs : pd.DataFrame) -> pd.DataFrame :
-        
-    """Extrait tous les indices et indicateurs pour chaque station et par année
-    pour les regrouper dans un seul tableau.
 
     Parameters
     ----------
@@ -61,6 +25,47 @@ def station_annee (table_biologique : pd.DataFrame,
 
     Returns
     -------
+    asso_bio_hydro : pd.DataFrame
+        Tableau associant chaque station biologique et la station
+        hydrométrique la plus pertinente, le même cours d’eau, et la taille 
+        du bassin.
+    """
+    
+    #je garde que les colonnes de table_biologique qui m'intéressent
+    asso_bio_hydro = table_biologique[["code_station", "nom_cours_eau", "vallee"]].copy()
+    tab_indic_stat_annee = tab_indic_stat_annee.rename(columns={"code_station": "station_bio"})
+    #j'ajoute la colonne station_hydro à droite de station_bio
+    asso_bio_hydro.insert(asso_bio_hydro.columns.get_loc("station_bio") + 1, "station_hydro", None)
+    #si même vallée on ajoute station hydro à la liste
+    for _, ligne in asso_bio_hydro.iterrows():
+        meme_vallee = hydro.loc[indicateurs["vallee"] == ligne["vallee"], "station"].tolist()
+        asso_bio_hydro.loc[_, "station_hydro"] = meme_vallee[0]
+    return asso_bio_hydro
+
+    
+
+def station_annee (table_biologique : pd.DataFrame,
+                   indicateurs : pd.DataFrame,
+                   asso_bio_hydro : pd.DataFrame) -> pd.DataFrame :
+        
+    """Extrait tous les indices et indicateurs pour chaque station et par année
+    pour les regrouper dans un seul tableau.
+
+    Parameters
+    ----------
+    table_biologique : pd.DataFrame
+        Table unique, une ligne par mesure, comprenant station biologique,
+        date, indice, valeur, vallée et cours d'eau.
+    indicateurs : pd.DataFrame
+        Colonnes "station", "vallee", "annee", "n_crues" (int), "pointe_max_m3s" (m3/s),
+        "vcn10_m3s" (m3/s), "flux_t_an_km2" (t/an/km2).
+    asso_bio_hydro : pd.DataFrame
+        Tableau associant chaque station biologique et la station
+        hydrométrique la plus pertinente, le même cours d’eau, et la taille 
+        du bassin.
+
+    Returns
+    -------
     tab_indic_stat_annee : pd.DataFrame
         Tableau regroupant indices, indicateur crues, étiages, flux MES par
         station par année.
@@ -68,8 +73,8 @@ def station_annee (table_biologique : pd.DataFrame,
 
     #je garde que les colonnes de table_biologique qui m'intéressent et renomme
     tab_indic_stat_annee = table_biologique[["code_station","annee","valeur"]].copy()
-    tab_indic_stat_annee = tab_indic_stat_annee.rename(columns={"code_station": "station_bio"})
-    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, tab_asso_stat_bio_hydro[["station_bio", "station_hydro"]], on="station_bio")
+    tab_indic_stat_annee = tab_indic_stat_annee.rename(columns={"code_station": "station_bio", "valeur": "indice"})
+    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, asso_bio_hydro[["station_bio", "station_hydro"]], on="station_bio")
     
     #je réduis indicateurs aux colonnes qui m'intéressent et renomme
     indicateurs1 = indicateurs[["station", "annee", "n_crues", "vcn10_m3s", "flux_t_an_km2"]].copy()
@@ -104,22 +109,20 @@ def resumer_indicateurs_par_vallee(indicateurs: pd.DataFrame) -> pd.DataFrame:
 
 
     
-def tracer_indices_indicateurs_vallee (bilan : pd.DataFrame,
-                                       tab_indic_stat_annee : pd.DataFrame,
-                                       station_vallee : gpd.GeoDataFrame) -> None :
+def tracer_indices_indicateurs_vallee (tab_indic_stat_annee : pd.DataFrame,
+                                       table_biologique : pd.DataFrame) -> None :
     
     """Extrait les indices et indicateurs pour tracer les figures des indices
     en fonction de ces indicateurs, par vallée, puis compare les deux vallées.
 
     Parameters
     ----------
-    bilan : pd.DataFrame
-        Bilan de couverture par indice et vallée (stations et années disponibles).
     tab_indic_stat_annee : pd.DataFrame
         Tableau regroupant indices, indicateur crues, étiages, flux MES par
         station par année.
-    station_vallee : gpd.GeoDataFrame
-        Stations biologique avec un attribut bassin.
+    table_biologique : pd.DataFrame
+        Table unique, une ligne par mesure, comprenant station biologique,
+        date, indice, valeur, vallée et cours d'eau.
 
     Returns
     -------
@@ -127,4 +130,42 @@ def tracer_indices_indicateurs_vallee (bilan : pd.DataFrame,
         Les figures sont tracées dans la console.
     """
     
+    #je rejoute une colonne vallée
+    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, table_biologique[["vallee"]], left_on="station_bio", right_on="code_station")
     
+    #création dico avec indicateurs à tracer et couleurs pour tracer
+    INDICATEURS = {"n_crues": "Nombre de crues", "vcn10_m3s": "Débit minimal sur 10 jours (m³/s)", "flux_t_an_km2": "Flux MES (t/an/km²)"}
+    COULEURS = {"Ossau": "blue", "Soule": "orange"}
+    
+    #plt.subplots() permet de créer une figure contenant plusieurs graphiques, 1 ligne, 3 colonnes, fig = toute la figure, axes = chacun des graphiques
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+    
+    #INDICATEURS.items() permet de récupérer les couples clé-valeur du dictionnaire
+    #axes.flat permet de parcourir les trois emplacements des graphiques les uns après les autres
+    #zip() associe chaque emplacement à un indicateur
+    for ax, (col, titre) in zip(axes.flat, INDICATEURS.items()):
+    
+        #séparer le tableau entre 2 vallées
+        for vallee, ligne in tab_indic_stat_annee.groupby("vallee"):
+    
+            #scatter : nuage de points, col : valeurs indic hydro, indice : valeurs indic bio, alpha : transparence
+            ax.scatter(ligne[col], ligne["indice"], label=vallee, color=COULEURS[vallee], alpha=0.7)
+    
+        # Noms des axes
+        ax.set_xlabel(titre)
+        ax.set_ylabel("Valeur de l'indice biologique")
+    
+        # Légende
+        ax.legend()
+    
+    #titre général du graphique
+    fig.suptitle("Indices biologiques en fonction des indicateurs hydrométriques, comparaison des 2 vallées")
+    
+    #ajuste espacement entre graphiques
+    fig.tight_layout()
+    
+    #enregistre graph sur ordi
+    fig.savefig(dossier / "indices_indicateurs_vallee.png", dpi=150)
+    
+    #ferme la figure
+    plt.close(fig)
