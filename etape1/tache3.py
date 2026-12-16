@@ -651,3 +651,253 @@ chemin_fig = os.path.join(dossier, "figure_obstacles_roe.png")
 plt.savefig(chemin_fig, dpi=300, bbox_inches="tight")
 plt.show()
 
+
+
+
+
+
+
+
+#CODE RESEAU DECOUPE AVEC OUVRAGES 
+
+import os
+import numpy as np
+import geopandas as gpd
+import matplotlib.pyplot as plt
+from shapely.ops import split, nearest_points
+from shapely.geometry import MultiPoint
+
+dossier = r"H:\projet info"
+chemin_gpkg = os.path.join(dossier, "bdtopage_bassins.gpkg")
+
+# 1. Chargement des couches depuis ton GeoPackage
+bassins = gpd.read_file(chemin_gpkg, layer="bassins")
+bassins = bassins[bassins.geometry.geom_type.isin(["Polygon", "MultiPolygon"])]
+
+reseau = gpd.read_file(chemin_gpkg, layer="troncons")
+roe = gpd.read_file(chemin_gpkg, layer="obstacles_roe")
+
+# Optionnel mais conseillé : filtrer les ouvrages détruits si la colonne état existe
+# print(roe.columns)  # Décommente pour vérifier le nom exact de la colonne d'état
+# roe = roe[~roe["NomEtatOuv"].isin(["Détruit entièrement", "En projet"])]
+
+# 2. Rattachement des ouvrages au tronçon BD TOPAGE le plus proche (max 50 mètres)
+roe_rattaches = gpd.sjoin_nearest(
+    roe, 
+    reseau[["geometry"]], 
+    how="inner", 
+    max_distance=50, 
+    distance_col="dist_riviere"
+)
+
+# 3. Découpage des tronçons au droit des ouvrages
+morceaux = []
+
+for idx_troncon, row in reseau.iterrows():
+    ligne = row.geometry
+    # Récupérer les ouvrages rattachés à ce tronçon précis
+    ouvrages_du_troncon = roe_rattaches[roe_rattaches["index_right"] == idx_troncon]
+    
+    if len(ouvrages_du_troncon) == 0:
+        # Aucun ouvrage sur ce tronçon : on le garde tel quel
+        nouvelle_ligne = row.copy()
+        nouvelle_ligne["nb_coupures"] = 0
+        morceaux.append(nouvelle_ligne)
+    else:
+        # Projeter chaque point d'ouvrage EXACTEMENT sur la géométrie de la ligne
+        points_sur_ligne = [nearest_points(ligne, pt)[0] for pt in ouvrages_du_troncon.geometry]
+        
+        # Découper la ligne avec l'ensemble des points projetés
+        resultat_split = split(ligne, MultiPoint(points_sur_ligne))
+        
+        for geom_segment in resultat_split.geoms:
+            if geom_segment.length > 0.1:  # Ignore les micro-segments artefacts (< 10 cm)
+                nouvelle_ligne = row.copy()
+                nouvelle_ligne.geometry = geom_segment
+                nouvelle_ligne["nb_coupures"] = len(points_sur_ligne)
+                morceaux.append(nouvelle_ligne)
+
+# Création du GeoDataFrame final du réseau découpé
+reseau_decoupe = gpd.GeoDataFrame(morceaux, crs=reseau.crs).reset_index(drop=True)
+reseau_decoupe["id_segment"] = reseau_decoupe.index
+
+# Attribution d'une couleur aléatoire par segment pour bien visualiser les coupures
+np.random.seed(42)
+reseau_decoupe["couleur_alea"] = np.random.randint(0, 20, size=len(reseau_decoupe))
+
+print(f"Tronçons initiaux : {len(reseau)} -> Segments après découpage : {len(reseau_decoupe)}")
+
+# Sauvegarde dans le GeoPackage (utile pour le sous-groupe 3 !)
+reseau_decoupe.to_file(chemin_gpkg, driver="GPKG", layer="reseau_decoupe_roe")
+
+# 4. Tracé de la carte de contrôle (Vue d'ensemble + Zoom automatique sur une zone dense)
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 8))
+
+# --- Panneau gauche : Vue globale ---
+bassins.plot(ax=ax1, color="#d0e1f9", edgecolor="#08306b", linewidth=1, zorder=1)
+reseau_decoupe.plot(ax=ax1, column="couleur_alea", cmap="tab20", linewidth=1.2, zorder=2)
+roe_rattaches.plot(ax=ax1, color="red", markersize=15, edgecolor="black", linewidth=0.4, label="Ouvrages ROE rattachés", zorder=3)
+ax1.set_title("Vue globale du réseau découpé", fontsize=12, fontweight="bold")
+ax1.legend(loc="upper right")
+ax1.set_axis_off()
+
+# --- Panneau droit : Zoom sur la zone avec le plus d'ouvrages ---
+# On centre le zoom autour du barycentre d'un tronçon très découpé
+troncon_test = reseau_decoupe[reseau_decoupe["nb_coupures"] > 0].iloc[0]
+cx, cy = troncon_test.geometry.centroid.x, troncon_test.geometry.centroid.y
+rayon_zoom = 3000  # Zoom de 6 km x 6 km (3000 m autour du point)
+
+bassins.plot(ax=ax2, color="#f0f4f8", edgecolor="#08306b", linewidth=1, zorder=1)
+reseau_decoupe.plot(ax=ax2, column="couleur_alea", cmap="tab20", linewidth=3.5, zorder=2)
+roe_rattaches.plot(ax=ax2, color="red", markersize=70, edgecolor="white", linewidth=1, label="Point de coupure (ROE)", zorder=3)
+
+ax2.set_xlim(cx - rayon_zoom, cx + rayon_zoom)
+ax2.set_ylim(cy - rayon_zoom, cy + rayon_zoom)
+ax2.set_title("Zoom de contrôle (chaque segment change de couleur aux ouvrages)", fontsize=12, fontweight="bold")
+ax2.legend(loc="upper right")
+ax2.set_axis_off()
+
+# Cadre rouge sur la carte globale pour montrer où se situe le zoom
+rect = plt.Rectangle((cx - rayon_zoom, cy - rayon_zoom), rayon_zoom*2, rayon_zoom*2,
+                     fill=False, edgecolor="red", linewidth=1.5, linestyle="--", zorder=4)
+ax1.add_patch(rect)
+
+plt.tight_layout()
+plt.savefig(os.path.join(dossier, "figure_controle_decoupage_roe.png"), dpi=300, bbox_inches="tight")
+plt.show()
+
+from shapely.geometry import Point
+
+# 1. Créer un GeoDataFrame des points projetés exactement sur les rivières avec l'ID de l'ouvrage
+# (Remplace 'CdObstEcou' par le nom exact de la colonne ID dans ta table roe)
+col_id_roe = "CdObstEcou" 
+
+ouvrages_projetes = roe_rattaches.copy()
+ouvrages_projetes["geometry"] = [
+    nearest_points(reseau.loc[row["index_right"], "geometry"], row.geometry)[0]
+    for _, row in roe_rattaches.iterrows()
+]
+
+# 2. Extraire l'extrémité aval (dernier point) de chaque segment découpé
+extremites_aval = gpd.GeoDataFrame(
+    {"id_segment": reseau_decoupe["id_segment"]},
+    geometry=[Point(geom.coords[-1]) for geom in reseau_decoupe.geometry],
+    crs=reseau_decoupe.crs
+)
+
+# 3. Associer l'ouvrage situé exactement à l'extrémité aval (tolérance 1 mètre)
+jointure_aval = gpd.sjoin_nearest(
+    extremites_aval,
+    ouvrages_projetes[[col_id_roe, "geometry"]],
+    how="left",
+    max_distance=1.0
+)
+
+# Éviter les doublons si deux ouvrages sont au même point
+jointure_aval = jointure_aval.drop_duplicates(subset=["id_segment"])
+
+# 4. Ajouter la colonne 'ouvrage_aval' au réseau découpé et sauvegarder en shapefile
+reseau_decoupe["ouvrage_aval"] = jointure_aval[col_id_roe].values
+reseau_decoupe.to_file(os.path.join(dossier, "reseau_decoupe_roe.shp"))
+
+print("Nombre de segments bornés par un ouvrage à l'aval :", reseau_decoupe["ouvrage_aval"].notna().sum())
+# Afficher l'identifiant ROE à côté de chaque point sur le zoom
+for _, row in ouvrages_projetes.iterrows():
+    x, y = row.geometry.x, row.geometry.y
+    if (cx - rayon_zoom <= x <= cx + rayon_zoom) and (cy - rayon_zoom <= y <= cy + rayon_zoom):
+        ax2.annotate(str(row[col_id_roe]), (x, y), xytext=(5, 5), textcoords="offset points", fontsize=8, fontweight="bold", color="darkred")
+        
+        
+        
+        
+        
+        
+        
+        
+        
+#CODE DISTRIBUTION IPR 
+
+import os
+import pandas as pd
+import geopandas as gpd
+import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator
+from shapely.geometry import Point
+
+dossier = r"H:\projet info"
+dossier_poissons = os.path.join(dossier, "Poissons_Fictif")
+
+# 1. Lecture directe et rapide
+df_sta = pd.read_csv(os.path.join(dossier_poissons, "station.csv.gz"), sep=";", usecols=["sta_id", "sta_code", "sta_coord_x", "sta_coord_y"])
+df_ope = pd.read_csv(os.path.join(dossier_poissons, "operation.csv.gz"), sep=";", usecols=["ope_id", "sta_id", "ope_date"])
+df_ind = pd.read_csv(os.path.join(dossier_poissons, "indicateur.csv.gz"), sep=";", usecols=["ope_id", "ind_code", "ind_valeur"])
+
+# 2. Chargement des 2 grands bassins principaux (> 300 km² pour ignorer le sous-bassin Ste-Engrâce)
+bassins = gpd.read_file(os.path.join(dossier, "bdtopage_bassins.gpkg"), layer="bassins")
+bassins = bassins[bassins.geometry.geom_type.isin(["Polygon", "MultiPolygon"])].copy()
+bassins = bassins[bassins.geometry.area > 300e6]  # Garde uniquement Ossau (~492 km²) et Saison (~471 km²)
+
+# Tri d'Ouest en Est : Saison (Haute-Soule) à l'Ouest, Ossau à l'Est
+bassins["x_centre"] = bassins.geometry.centroid.x
+bassins = bassins.sort_values("x_centre").reset_index(drop=True)
+
+noms_vallees = ["Haute-Soule (Saison)", "Vallée d'Ossau"]
+polys = [(noms_vallees[i], r.geometry) for i, r in bassins.iterrows()]
+
+df_sta["vallee"] = [next((nom for nom, p in polys if p.contains(Point(x, y))), None) for x, y in zip(df_sta["sta_coord_x"], df_sta["sta_coord_y"])]
+df_sta = df_sta.dropna(subset=["vallee"])
+
+# 3. Fusion et sauvegarde en CSV léger
+df = df_ind[df_ind["ind_code"] == "IPR"].merge(df_ope, on="ope_id").merge(df_sta[["sta_id", "sta_code", "vallee"]], on="sta_id")
+df["annee"] = df["ope_date"].astype(str).str[:4].astype(int)
+
+chemin_csv_leger = os.path.join(dossier, "resultats_ipr_poissons.csv")
+df[["sta_code", "ope_date", "ind_code", "ind_valeur", "vallee"]].to_csv(chemin_csv_leger, sep=";", index=False)
+
+# 4. Graphique complet et lisible
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.5), gridspec_kw={"width_ratios": [2.2, 1]})
+vallees = ["Vallée d'Ossau", "Haute-Soule (Saison)"]
+couleurs = ["#d95f02", "#1b9e77"]
+
+# --- Panneau gauche : Évolution temporelle ---
+for v, c in zip(vallees, couleurs):
+    sub = df[df["vallee"] == v]
+    for _, grp in sub.groupby("sta_code"):
+        grp = grp.sort_values("annee")
+        ax1.plot(grp["annee"].to_numpy(), grp["ind_valeur"].to_numpy(), color=c, alpha=0.2, lw=1)
+    moy = sub.groupby("annee")["ind_valeur"].mean()
+    ax1.plot(moy.index.to_numpy(), moy.values, color=c, lw=2.5, marker="o", markersize=5, label=f"Moyenne {v}")
+
+# Ajout d'une entrée de légende explicative pour les traits fins
+ax1.plot([], [], color="gray", alpha=0.4, lw=1, label="Stations individuelles")
+
+ax1.axhline(7, color="green", ls="--", lw=1.2, label="Seuil Très Bon / Bon (IPR = 7)")
+ax1.axhline(16, color="orange", ls="--", lw=1.2, label="Seuil Bon / Moyen (IPR = 16)")
+
+ax1.set_title("Évolution de l'Indice Poissons Rivière (IPR) par vallée", fontsize=12, fontweight="bold")
+ax1.set_xlabel("Année de prélèvement", fontsize=10)
+ax1.set_ylabel("Score IPR (plus faible = meilleur état écologique)", fontsize=10)
+ax1.xaxis.set_major_locator(MaxNLocator(integer=True))  # Années en nombres entiers
+ax1.legend(loc="upper right", fontsize=8.5, frameon=True)
+ax1.grid(True, ls=":", alpha=0.5)
+
+# --- Panneau droit : Boxplot comparatif (correction tick_labels) ---
+donnees_box = [df[df["vallee"] == v]["ind_valeur"].to_numpy() for v in vallees]
+bp = ax2.boxplot(donnees_box, tick_labels=["Ossau", "Haute-Soule"], patch_artist=True, widths=0.45)
+
+for patch, c in zip(bp["boxes"], couleurs):
+    patch.set_facecolor(c)
+    patch.set_alpha(0.65)
+for median in bp["medians"]:
+    median.set_color("black")
+    median.set_linewidth(1.5)
+
+ax2.axhline(7, color="green", ls="--", lw=1.2)
+ax2.axhline(16, color="orange", ls="--", lw=1.2)
+ax2.set_title("Distribution globale de l'IPR", fontsize=12, fontweight="bold")
+ax2.set_ylabel("Score IPR", fontsize=10)
+ax2.grid(True, axis="y", ls=":", alpha=0.5)
+
+plt.tight_layout()
+plt.savefig(os.path.join(dossier, "figure_evolution_ipr_vallees.png"), dpi=300, bbox_inches="tight")
+plt.show()
