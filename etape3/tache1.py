@@ -46,20 +46,7 @@ def associer_bio_hydro (table_biologique : pd.DataFrame,
     
 def station_annee (table_biologique : pd.DataFrame,
                    indicateurs : pd.DataFrame) -> pd.DataFrame :
-    
-    #je garde que les 3 colonnes de table_biologique qui m'intéressent
-    tab_indic_stat_annee = table_biologique[["code_station","annee","valeur"]].copy()
-    #je réduis indicateurs aux colonnes qui m'intéressent
-    indicateurs1=indicateurs[["station", "annee", "n_crues", "vcn10_m3s", "flux_t_an_km2"]].copy()
-    #je combine les 2 tableaux créés avant joints sur le couple (station,année)
-    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, indicateurs1, left_on=["code_station","annee"], right_on=["station","annee"]
-    return tab_indic_stat_annee
-    
-    
-    #for station in tab_indic_stat_annee["station_bio"]:
-        #for annee in tab_indic_stat_annee["annee"].unique():
-            #tab_indic_stat_annee["crues"][(tab_indic_stat_annee["station_bio"] == station) & (tab_indic_stat_annee["annee"]) == annee] = indicateurs["crues"][(indicateurs["station_bio"] == station) & (indicateurs["annee"]) == annee]
-    
+        
     """Extrait tous les indices et indicateurs pour chaque station et par année
     pour les regrouper dans un seul tableau.
 
@@ -78,7 +65,43 @@ def station_annee (table_biologique : pd.DataFrame,
         Tableau regroupant indices, indicateur crues, étiages, flux MES par
         station par année.
     """
-    pass
+
+    #je garde que les colonnes de table_biologique qui m'intéressent et renomme
+    tab_indic_stat_annee = table_biologique[["code_station","annee","valeur"]].copy()
+    tab_indic_stat_annee = tab_indic_stat_annee.rename(columns={"code_station": "station_bio"})
+    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, tab_asso_stat_bio_hydro[["station_bio", "station_hydro"]], on="station_bio")
+    
+    #je réduis indicateurs aux colonnes qui m'intéressent et renomme
+    indicateurs1 = indicateurs[["station", "annee", "n_crues", "vcn10_m3s", "flux_t_an_km2"]].copy()
+    indicateurs1 = indicateurs1.rename(columns={"station": "station_hydro"})
+    
+    #je combine les 2 tableaux créés avant joints sur le couple (station,année)
+    tab_indic_stat_annee = pd.merge(tab_indic_stat_annee, indicateurs1, on=["station_hydro", "annee"], validate="many_to_one")
+    
+    return tab_indic_stat_annee
+
+    
+
+def resumer_indicateurs_par_vallee(indicateurs: pd.DataFrame) -> pd.DataFrame:
+    
+    """Moyenne des indicateurs par vallée
+
+    Parameters
+    ----------
+    indicateurs : pd.DataFrame
+        Colonnes "station", "vallee", "annee", "n_crues" (int), "pointe_max_m3s" (m3/s),
+        "vcn10_m3s" (m3/s), "flux_t_an_km2" (t/an/km2).
+    
+    Returns
+    -------
+    indic_resume : pd.DataFrame
+        Une ligne par vallée, mêmes unités que l'entrée.
+    """
+    
+    #je regroupe les indicateurs par vallée (moyenne)
+    indic_resume = indicateurs.groupby("vallee")[["n_crues", "vcn10_m3s", "flux_t_an_km2"]].mean()
+    return indic_resume
+
 
     
 def tracer_indices_indicateurs_vallee (bilan : pd.DataFrame,
@@ -103,4 +126,5 @@ def tracer_indices_indicateurs_vallee (bilan : pd.DataFrame,
     None
         Les figures sont tracées dans la console.
     """
-    pass
+    
+    
