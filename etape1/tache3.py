@@ -351,3 +351,174 @@ for f in sorted(glob.glob("figures_test/*.png")):
 
 
 
+
+
+
+#CODE BASSIN VERSANT ET EXUTOIRES
+
+import zipfile
+import pandas as pd
+
+with zipfile.ZipFile("H:\\projet info\\Naiades_Export_France_Entiere_HB.zip", "r") as zip_ref:
+    # 1. On ouvre le fichier brut (sans argument sep ici)
+    with zip_ref.open("operation.csv") as f:
+        # 2. On passe le séparateur à Pandas ici
+        df = pd.read_csv(f, sep=";", on_bad_lines="skip")
+        
+
+os.environ["SHAPE_RESTORE_SHX"] = "YES"   # reconstruit le .shx s'il manque
+
+import geopandas as gpd
+import matplotlib.pyplot as plt
+
+# --- Chemins ---
+dossier = r"H:\projet info"
+chemin_exu = os.path.join(dossier, "exutoires_recales.shp")
+chemin_bv = os.path.join(dossier, "bassins_versants.shp")
+
+# --- 1. Chargement ---
+exutoires = gpd.read_file(chemin_exu)
+bassins = gpd.read_file(chemin_bv)
+
+# --- 2. Inspection ---
+print("Nombre d'exutoires :", len(exutoires))
+print("Colonnes exutoires :", list(exutoires.columns))
+print("Type de géométrie :", exutoires.geom_type.unique())
+print("CRS exutoires :", exutoires.crs)
+print("CRS bassins :", bassins.crs)
+print(exutoires.head())
+print("Nombre de bassins :", len(bassins))
+print("Colonnes bassins :", list(bassins.columns))
+
+
+# --- 3. Mise en EPSG:2154 ---
+def forcer_2154(gdf):
+    if gdf.crs is None:
+        return gdf.set_crs(2154)
+    if gdf.crs.to_epsg() != 2154:
+        return gdf.to_crs(2154)
+    return gdf
+
+exutoires = forcer_2154(exutoires)
+bassins = forcer_2154(bassins)
+
+# --- 4. Rattacher chaque exutoire à son bassin versant ---
+exutoires_bassins = gpd.sjoin(
+    exutoires, bassins, how="left", predicate="intersects",
+    lsuffix="exu", rsuffix="bv"
+)
+
+# Exutoires tombés hors de tout bassin (point sur la limite, léger décalage) :
+# on les rattache au bassin le plus proche
+colonne_index = "index_bv"
+if colonne_index in exutoires_bassins.columns:
+    sans_bassin = exutoires_bassins[colonne_index].isna()
+    if sans_bassin.any():
+        print(f"{sans_bassin.sum()} exutoire(s) hors bassin : rattachement au plus proche")
+        proches = gpd.sjoin_nearest(
+            exutoires[sans_bassin.values], bassins, how="left",
+            lsuffix="exu", rsuffix="bv"
+        )
+        exutoires_bassins = exutoires_bassins[~sans_bassin]
+        exutoires_bassins = gpd.GeoDataFrame(
+            list(exutoires_bassins.itertuples(index=False)) and
+            __import__("pandas").concat([exutoires_bassins, proches], ignore_index=True),
+            crs=2154
+        )
+
+print(exutoires_bassins.head())
+
+# --- 5. Carte de contrôle ---
+fig, ax = plt.subplots(figsize=(8, 8))
+bassins.plot(ax=ax, color="lightblue", edgecolor="blue", alpha=0.6)
+exutoires.plot(ax=ax, color="red", markersize=40, zorder=3)
+ax.set_title("Bassins versants et exutoires recalés (EPSG:2154)")
+ax.set_xlabel("X (m)")
+ax.set_ylabel("Y (m)")
+plt.show()
+
+# --- 6. Export ---
+exutoires_bassins.drop(columns="geometry").to_csv(
+    os.path.join(dossier, "exutoires_bassins.csv"),
+    index=False, sep=";", encoding="utf-8"
+)
+exutoires_bassins.to_file(os.path.join(dossier, "exutoires_bassins.shp"))
+
+
+
+
+chemin_gpkg = os.path.join(dossier, "projet_hydro.gpkg")
+bassins.to_file(chemin_gpkg, layer="bassins_versants", driver="GPKG")
+exutoires_bassins.to_file(chemin_gpkg, layer="exutoires", driver="GPKG")
+
+
+
+print("Exports terminés dans", dossier)
+
+
+
+
+
+
+
+#CODE TRONCONS HYDROGRAPHIQUES
+
+os.environ["SHAPE_RESTORE_SHX"] = "YES"   # reconstruit le .shx s'il manque
+
+import geopandas as gpd
+
+dossier = r"H:\projet info"
+chemin_shp = os.path.join(dossier, "TronconHydrographique_Topage2023.shp")
+
+# 1. Bassins
+bassins = gpd.read_file(os.path.join(dossier, "bassins_versants.shp"))
+if bassins.crs is None:
+    bassins = bassins.set_crs(2154)
+
+# 2. Inspection rapide (quelques lignes seulement, très rapide)
+apercu = gpd.read_file(chemin_shp, rows=5)
+print("CRS TOPAGE :", apercu.crs)
+print("Colonnes :", list(apercu.columns))
+
+# 3. Lecture limitée à tes bassins
+crs_topage = apercu.crs if apercu.crs is not None else "EPSG:2154"
+reseau = gpd.read_file(chemin_shp, mask=bassins.to_crs(crs_topage))
+if reseau.crs is None:
+    reseau = reseau.set_crs(crs_topage)
+reseau = reseau.to_crs(2154)
+print(len(reseau), "tronçons dans les bassins")
+
+# 4. Sauvegarde du petit réseau
+reseau.to_file(os.path.join(dossier, "bdtopage_bassins.shp"))
+print("Enregistré : bdtopage_bassins.shp")
+
+import os
+import geopandas as gpd
+import matplotlib.pyplot as plt
+
+dossier = r"H:\projet info"
+
+# 1. Lecture directe des fichiers déjà découpés (très rapide)
+bassins = gpd.read_file(os.path.join(dossier, "bassins_versants.shp"))
+reseau = gpd.read_file(os.path.join(dossier, "bdtopage_bassins.shp"))
+
+# 2. Tracé de la carte
+fig, ax = plt.subplots(figsize=(10, 10))
+
+bassins.plot(ax=ax, color="#f0f0f0", edgecolor="black", linewidth=1)
+reseau.plot(ax=ax, color="#1f77b4", linewidth=0.8)
+
+ax.set_title("Réseau hydrographique (BD TOPAGE) dans les bassins versants")
+ax.set_axis_off()
+
+# 3. Sauvegarde et affichage
+plt.savefig(os.path.join(dossier, "figure_reseau_hydro.png"), dpi=300, bbox_inches="tight")
+plt.show()
+
+# 4. Sauvegarde au format GeoPackage (.gpkg)
+chemin_gpkg = os.path.join(dossier, "bdtopage_bassins.gpkg")
+
+bassins.to_file(chemin_gpkg, driver="GPKG", layer="bassins")
+reseau.to_file(chemin_gpkg, driver="GPKG", layer="troncons")
+
+print("Enregistré :", chemin_gpkg)
