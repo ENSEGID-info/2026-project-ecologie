@@ -522,3 +522,82 @@ bassins.to_file(chemin_gpkg, driver="GPKG", layer="bassins")
 reseau.to_file(chemin_gpkg, driver="GPKG", layer="troncons")
 
 print("Enregistré :", chemin_gpkg)
+
+
+
+#CODE OBSTACLES A L ECOULEMENT 
+os.environ["SHAPE_RESTORE_SHX"] = "YES"
+
+import geopandas as gpd
+import matplotlib.pyplot as plt
+
+dossier = r"H:\projet info"
+chemin_roe = os.path.join(dossier, "ObstEcoul_FXX.shp")
+chemin_bv = os.path.join(dossier, "bassins_versants.shp")
+chemin_gpkg = os.path.join(dossier, "bdtopage_bassins.gpkg")
+
+
+def charger_ouvrages_roe(chemin_roe, chemin_bv, crs_cible=2154):
+    """Charge les obstacles ROE situés dans les bassins versants étudiés."""
+    bassins = gpd.read_file(chemin_bv)
+    if bassins.crs is None:
+        bassins = bassins.set_crs(crs_cible)
+
+    # CRS du fichier ROE (sans .prj : coordonnées en degrés => WGS84)
+    crs_roe = gpd.read_file(chemin_roe, rows=1).crs
+    if crs_roe is None:
+        crs_roe = "EPSG:4326"
+
+    # Lecture limitée à l'emprise des bassins (évite de charger toute la France)
+    zone = bassins.to_crs(crs_roe)
+    roe = gpd.read_file(chemin_roe, bbox=tuple(zone.total_bounds))
+    if roe.crs is None:
+        roe = roe.set_crs(crs_roe)
+
+    roe = roe.to_crs(crs_cible)
+    bassins = bassins.to_crs(crs_cible)
+
+    # Ne garder que les obstacles réellement dans un bassin
+    roe = gpd.sjoin(roe, bassins, how="inner", predicate="within",
+                    lsuffix="roe", rsuffix="bv")
+    return roe.reset_index(drop=True)
+
+
+# 1. Extraction et vérification des obstacles ROE
+roe = charger_ouvrages_roe(chemin_roe, chemin_bv)
+
+print("Nombre d'ouvrages :", len(roe))
+print("CRS :", roe.crs)
+print("Colonnes :", list(roe.columns))
+print(roe.head())
+
+# 2. Sauvegarde dans le GeoPackage
+roe.to_file(chemin_gpkg, driver="GPKG", layer="obstacles_roe")
+print("Couche 'obstacles_roe' ajoutée à :", chemin_gpkg)
+
+# 3. Chargement des couches de fond pour la carte (CORRECTION ICI)
+bassins = gpd.read_file(chemin_bv)
+if bassins.crs is None:
+    bassins = bassins.set_crs(2154)
+else:
+    bassins = bassins.to_crs(2154)
+
+reseau = gpd.read_file(chemin_gpkg, layer="troncons")
+
+# 4. Tracé de la carte complète
+fig, ax = plt.subplots(figsize=(10, 10))
+
+bassins.plot(ax=ax, color="#f4f4f4", edgecolor="black", linewidth=1, zorder=1)
+reseau.plot(ax=ax, color="#1f77b4", linewidth=0.8, label="Cours d'eau (BD TOPAGE)", zorder=2)
+roe.plot(ax=ax, color="#d62728", markersize=18, edgecolor="white", linewidth=0.4,
+         label=f"Obstacles ROE ({len(roe)})", zorder=3)
+
+ax.set_title("Obstacles à l'écoulement (ROE) sur le réseau hydrographique", fontsize=13, fontweight="bold")
+ax.legend(loc="upper right", frameon=True)
+ax.set_axis_off()
+
+# 5. Sauvegarde et affichage de la figure
+chemin_fig = os.path.join(dossier, "figure_obstacles_roe.png")
+plt.savefig(chemin_fig, dpi=300, bbox_inches="tight")
+plt.show()
+
