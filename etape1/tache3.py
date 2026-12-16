@@ -354,6 +354,46 @@ for f in sorted(glob.glob("figures_test/*.png")):
 
 
 
+
+
+
+
+#CODE CONTOUR DES BASSINS VERSANTS 
+
+
+import os
+import geopandas as gpd
+import matplotlib.pyplot as plt
+
+dossier = r"H:\projet info"
+chemin_bv = os.path.join(dossier, "bassins_versants.shp")
+
+# 1. Lecture des bassins versants
+bassins = gpd.read_file(chemin_bv)
+if bassins.crs is None:
+    bassins = bassins.set_crs(2154)
+
+# 2. Filtrage pour exclure les points (exutoires) et ne garder que les polygones
+bassins_polygones = bassins[bassins.geometry.geom_type.isin(["Polygon", "MultiPolygon"])]
+
+# 3. Tracé de la carte (même style qu'avant)
+fig, ax = plt.subplots(figsize=(10, 10))
+bassins_polygones.plot(ax=ax, color="#d0e1f9", edgecolor="blue", linewidth=1)
+
+ax.set_title("Bassins versants", fontsize=13, fontweight="bold")
+ax.set_axis_off()
+
+plt.savefig(os.path.join(dossier, "figure_bassins_sans_exutoires.png"), dpi=300, bbox_inches="tight")
+plt.show()
+
+
+
+
+
+
+
+
+
 #CODE BASSIN VERSANT ET EXUTOIRES
 
 import zipfile
@@ -461,6 +501,9 @@ print("Exports terminés dans", dossier)
 
 
 
+
+
+
 #CODE TRONCONS HYDROGRAPHIQUES
 
 os.environ["SHAPE_RESTORE_SHX"] = "YES"   # reconstruit le .shx s'il manque
@@ -522,6 +565,13 @@ bassins.to_file(chemin_gpkg, driver="GPKG", layer="bassins")
 reseau.to_file(chemin_gpkg, driver="GPKG", layer="troncons")
 
 print("Enregistré :", chemin_gpkg)
+
+
+
+
+
+
+
 
 
 
