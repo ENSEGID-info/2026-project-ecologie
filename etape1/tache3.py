@@ -1,50 +1,21 @@
-#Tom
+"""Sous-groupe 1 : fonctions de Tom (indices biologiques, ouvrages ROE,
+réseau BD TOPAGE découpé, export des livrables).
 
-
-#fonction1 tom
-
-# def tracer_evolution_indices(table_biologique: pd.DataFrame,
-#                               chemin_dossier_figures: str) -> None:
-#     """Trace l'évolution temporelle des indices biologiques pour les deux vallées.
-
-#     Parameters
-#     ----------
-#     table_biologique : pandas.DataFrame
-#         Table unique des mesures biologiques avec dates, indices, valeurs et vallée.
-#     chemin_dossier_figures : str
-#         Dossier de destination des figures (PNG).
-
-#     Returns
-#     -------
-#     None
-#         Les figures sont enregistrées dans le dossier indiqué.
-#     """
-#     pass
-
-
-
-
+Version corrigée du 15/12/2026 (voir README_SG1.md).
+"""
 import os
+import warnings
+
 import numpy as np
-import pandas as pd
+import pandas as pd, glob
 import geopandas as gpd
 import matplotlib.pyplot as plt
-from shapely.geometry import MultiLineString
+from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge, substring
 
-
-
-
-# Noms des colonnes de la table biologique (à adapter si besoin)
-COL_DATE = "date"
-COL_INDICE = "indice"
-COL_VALEUR = "valeur"
-COL_VALLEE = "vallee"
-
-
-
-
-
+from sanstitre0 import tracer_evolution_indices
+tb = pd.read_csv("table_biologique_fictive.csv", sep=";", encoding="utf-8")
+tracer_evolution_indices(tb, "figures_test")
 
 CRS_PROJET = "EPSG:2154"
 
@@ -54,7 +25,13 @@ COL_VALLEE, COL_STATION = "vallee", "code_station"
 COL_ID_OUVRAGE_CANDIDATS = ["CdObstEcou", "cdobstecou", "id_roe", "ID_ROE"]
 COL_ID_TRONCON_CANDIDATS = ["CdTronconHydrographique", "cdtronconhydrographique",
                             "ID", "gid", "id_troncon"]
+# Attributs BD TOPAGE utilisés pour construire les nœuds du réseau découpé
+COL_NOEUD_INI_CANDIDATS = ["ID_ND_INI", "id_nd_ini"]
+COL_NOEUD_FIN_CANDIDATS = ["ID_ND_FIN", "id_nd_fin"]
+COL_SENS_CANDIDATS = ["SENS_ECOUL", "sens_ecoul"]
+
 DISTANCE_MAX_RATTACHEMENT = 100  # mètres
+TOLERANCE_COUPE = 0.1            # mètres : ouvrages plus proches = même coupure
 
 
 def _trouver_colonne(gdf, candidats, defaut):
@@ -72,9 +49,13 @@ def tracer_evolution_indices(table_biologique: pd.DataFrame,
     tb = table_biologique.copy()
     tb[COL_DATE] = pd.to_datetime(tb[COL_DATE], errors="coerce")
     tb[COL_VALEUR] = pd.to_numeric(tb[COL_VALEUR], errors="coerce")
-    tb = tb.dropna(subset=[COL_DATE, COL_VALEUR])
+    tb = tb.dropna(subset=[COL_DATE, COL_VALEUR, COL_VALLEE])
+    if tb.empty:
+        warnings.warn("tracer_evolution_indices : aucune ligne exploitable "
+                      "(date, valeur ou vallée manquantes), aucune figure tracée.")
+        return
 
-    vallees = sorted(tb[COL_VALLEE].dropna().unique())
+    vallees = sorted(tb[COL_VALLEE].unique())
     for indice, sous_tb in tb.groupby(COL_INDICE):
         fig, axes = plt.subplots(1, len(vallees), figsize=(6 * len(vallees), 4),
                                  sharey=True, squeeze=False)
@@ -101,15 +82,25 @@ def tracer_evolution_indices(table_biologique: pd.DataFrame,
 
 
 def charger_ouvrages_roe(chemin_roe: str,
-                         chemin_bassins: str) -> gpd.GeoDataFrame:
-    """Charge les ouvrages ROE et conserve ceux présents dans les bassins étudiés."""
+                         chemin_bassins: str,
+                         col_vallee_bassin: str = None) -> gpd.GeoDataFrame:
+    """Charge les ouvrages ROE et conserve ceux présents dans les bassins étudiés.
+
+    Si `col_vallee_bassin` est donné (nom de la colonne « vallée » du fichier de
+    bassins), chaque ouvrage reçoit une colonne `vallee`.
+    """
     roe = gpd.read_file(chemin_roe).to_crs(CRS_PROJET)
     bassins = gpd.read_file(chemin_bassins).to_crs(CRS_PROJET)
 
-    # On ne garde que la géométrie des bassins pour ne pas polluer les colonnes
-    bassins = bassins[["geometry"]]
-    ouvrages = gpd.sjoin(roe, bassins, how="inner", predicate="within")
-    ouvrages = ouvrages.drop(columns="index_right")
+    # On ne garde que la géométrie des bassins (+ la vallée si demandée)
+    if col_vallee_bassin is not None:
+        bassins = bassins[[col_vallee_bassin, "geometry"]].rename(
+            columns={col_vallee_bassin: "vallee"})
+    else:
+        bassins = bassins[["geometry"]]
+    # "intersects" : un ouvrage posé exactement sur la limite d'un bassin est gardé
+    ouvrages = gpd.sjoin(roe, bassins, how="inner", predicate="intersects")
+    ouvrages = ouvrages.drop(columns="index_right", errors="ignore")
 
     # Un ouvrage ne doit apparaître qu'une fois (bassins qui se chevauchent)
     col_id = _trouver_colonne(ouvrages, COL_ID_OUVRAGE_CANDIDATS, None)
@@ -121,7 +112,9 @@ def charger_ouvrages_roe(chemin_roe: str,
 
 
 def rattacher_ouvrages_reseau(ouvrages: gpd.GeoDataFrame,
-                              chemin_bdtopage: str) -> gpd.GeoDataFrame:
+                              chemin_bdtopage: str,
+                              distance_max: float = DISTANCE_MAX_RATTACHEMENT
+                              ) -> gpd.GeoDataFrame:
     """Rattache les ouvrages ROE aux tronçons BD TOPAGE les plus proches."""
     reseau = gpd.read_file(chemin_bdtopage).to_crs(CRS_PROJET)
     col_troncon = _trouver_colonne(reseau, COL_ID_TRONCON_CANDIDATS, None)
@@ -134,21 +127,61 @@ def rattacher_ouvrages_reseau(ouvrages: gpd.GeoDataFrame,
 
     ouvrages_reseau = gpd.sjoin_nearest(
         ouvrages, reseau_min, how="inner",
-        max_distance=DISTANCE_MAX_RATTACHEMENT, distance_col="dist_troncon")
+        max_distance=distance_max, distance_col="dist_troncon")
 
     # En cas d'égalité de distance, on garde un seul tronçon par ouvrage
     ouvrages_reseau = ouvrages_reseau[~ouvrages_reseau.index.duplicated(keep="first")]
     ouvrages_reseau = ouvrages_reseau.drop(columns="index_right", errors="ignore")
+
+    n_perdus = len(ouvrages) - len(ouvrages_reseau)
+    if n_perdus > 0:
+        warnings.warn(f"rattacher_ouvrages_reseau : {n_perdus} ouvrage(s) à plus de "
+                      f"{distance_max} m de tout tronçon, non rattaché(s).")
     return ouvrages_reseau.reset_index(drop=True)
 
 
+def _sens_inverse(valeur) -> bool:
+    """True si l'attribut de sens d'écoulement BD TOPAGE vaut « Sens inverse »."""
+    return isinstance(valeur, str) and "invers" in valeur.lower()
+
+
+def _attribuer_vallee_segments(segments: gpd.GeoDataFrame, chemin_bassins: str,
+                               col_vallee_bassin: str) -> gpd.GeoDataFrame:
+    """Ajoute `vallee` à chaque segment d'après le bassin contenant son milieu."""
+    bassins = gpd.read_file(chemin_bassins).to_crs(CRS_PROJET)
+    bassins = bassins[[col_vallee_bassin, "geometry"]].rename(
+        columns={col_vallee_bassin: "vallee"})
+    milieux = gpd.GeoDataFrame(
+        geometry=segments.geometry.interpolate(0.5, normalized=True),
+        crs=CRS_PROJET)
+    j = gpd.sjoin(milieux, bassins, how="left", predicate="intersects")
+    j = j[~j.index.duplicated(keep="first")]
+    segments["vallee"] = j["vallee"].reindex(segments.index)
+    return segments
+
+
 def decouper_reseau_ouvrages(chemin_bdtopage: str,
-                             ouvrages_reseau: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+                             ouvrages_reseau: gpd.GeoDataFrame,
+                             chemin_bassins: str = None,
+                             col_vallee_bassin: str = None) -> gpd.GeoDataFrame:
     """Découpe les tronçons hydrographiques au droit des ouvrages rattachés.
 
-    Hypothèse : les tronçons BD TOPAGE sont numérisés dans le sens de l'écoulement.
-    Chaque segment est donc borné à l'aval par l'ouvrage situé à sa fin
-    (NaN pour le dernier segment d'un tronçon, sans ouvrage à son aval).
+    Sens : si l'attribut SENS_ECOUL vaut « Sens inverse », le tronçon est
+    retourné (et ses nœuds échangés) pour que chaque segment soit orienté
+    amont -> aval. Sinon on suppose le tronçon numérisé dans le sens de l'écoulement.
+
+    Colonnes ajoutées :
+      id_ouv_av  : ouvrage(s) situé(s) à l'AVAL du segment (vide si aucun ;
+                   plusieurs ouvrages confondus sont séparés par une virgule)
+      nd_amont / nd_aval : nœuds du segment. Ce sont les nœuds BD TOPAGE aux
+                   extrémités des tronçons, et des nœuds « OUV_<id> » aux coupures.
+                   À utiliser pour le graphe (ID_ND_INI / ID_ND_FIN d'origine sont
+                   conservés mais identiques pour tous les segments d'un tronçon).
+      longueur   : longueur du segment (m)
+      id_segment : identifiant unique du segment
+      vallee     : si `chemin_bassins` et `col_vallee_bassin` sont donnés.
+    Un ouvrage situé au tout début d'un tronçon (à moins de TOLERANCE_COUPE m)
+    ne crée pas de coupure : il est signalé par un avertissement.
     """
     reseau = gpd.read_file(chemin_bdtopage).to_crs(CRS_PROJET)
     col_troncon = _trouver_colonne(reseau, COL_ID_TRONCON_CANDIDATS, None)
@@ -156,6 +189,9 @@ def decouper_reseau_ouvrages(chemin_bdtopage: str,
         reseau["id_troncon"] = reseau.index
         col_troncon = "id_troncon"
     reseau = reseau.rename(columns={col_troncon: "id_troncon"})
+    col_nd_ini = _trouver_colonne(reseau, COL_NOEUD_INI_CANDIDATS, None)
+    col_nd_fin = _trouver_colonne(reseau, COL_NOEUD_FIN_CANDIDATS, None)
+    col_sens = _trouver_colonne(reseau, COL_SENS_CANDIDATS, None)
 
     col_ouv = _trouver_colonne(ouvrages_reseau, COL_ID_OUVRAGE_CANDIDATS, None)
     if col_ouv is None:
@@ -166,52 +202,79 @@ def decouper_reseau_ouvrages(chemin_bdtopage: str,
     ouv_par_troncon = {k: g for k, g in ouvrages_reseau.groupby("id_troncon")}
     autres_cols = [c for c in reseau.columns if c not in ("geometry", "id_troncon")]
 
-    lignes = []
+    lignes, ignores, non_fusionnes = [], [], []
     for _, troncon in reseau.iterrows():
         geom = troncon.geometry
         if geom is None or geom.is_empty:
             continue
-        base = {"id_troncon": troncon["id_troncon"]}
+        idt = troncon["id_troncon"]
+        base = {"id_troncon": idt}
         base.update({c: troncon[c] for c in autres_cols})
-
-        ouvs = ouv_par_troncon.get(troncon["id_troncon"])
-        if ouvs is None:
-            lignes.append({**base, "id_ouvrage_aval": None, "geometry": geom})
-            continue
+        nd_ini = troncon[col_nd_ini] if col_nd_ini else f"ND_INI_{idt}"
+        nd_fin = troncon[col_nd_fin] if col_nd_fin else f"ND_FIN_{idt}"
 
         if isinstance(geom, MultiLineString):
             geom = linemerge(geom)
         if isinstance(geom, MultiLineString):  # non fusionnable : on ne découpe pas
-            lignes.append({**base, "id_ouvrage_aval": None, "geometry": geom})
+            non_fusionnes.append(idt)
+            lignes.append({**base, "id_ouv_av": None, "nd_amont": nd_ini,
+                           "nd_aval": nd_fin, "geometry": geom})
             continue
 
-        # Position de chaque ouvrage le long du tronçon, triée de l'amont vers l'aval
+        # Orientation amont -> aval
+        if col_sens and _sens_inverse(troncon[col_sens]):
+            geom = LineString(list(geom.coords)[::-1])
+            nd_ini, nd_fin = nd_fin, nd_ini
+
+        ouvs = ouv_par_troncon.get(idt)
+        if ouvs is None:
+            lignes.append({**base, "id_ouv_av": None, "nd_amont": nd_ini,
+                           "nd_aval": nd_fin, "geometry": geom})
+            continue
+
+        # Position de chaque ouvrage le long du tronçon, de l'amont vers l'aval
         pos = sorted(
             ((geom.project(o.geometry), o[col_ouv]) for _, o in ouvs.iterrows()),
             key=lambda x: x[0])
-        # Retire les ouvrages confondus (même position) ou aux extrémités
-        coupes, vus = [], set()
+        coupes = []  # [distance, [ids]] ; ouvrages confondus regroupés
         for d, idv in pos:
-            cle = round(d, 1)
-            if cle in vus or d <= 0.1:
-                continue
-            vus.add(cle)
-            coupes.append((d, idv))
+            if d <= TOLERANCE_COUPE:
+                ignores.append(idv)
+            elif coupes and d - coupes[-1][0] <= TOLERANCE_COUPE:
+                coupes[-1][1].append(str(idv))
+            else:
+                coupes.append([d, [str(idv)]])
 
-        debut = 0.0
-        for d, idv in coupes:
-            if d >= geom.length:  # ouvrage en bout de tronçon : segment entier
-                d = geom.length
-            if d - debut > 0.1:
-                lignes.append({**base, "id_ouvrage_aval": idv,
-                               "geometry": substring(geom, debut, d)})
-            debut = d
-        if geom.length - debut > 0.1:
-            lignes.append({**base, "id_ouvrage_aval": None,
-                           "geometry": substring(geom, debut, geom.length)})
+        longueur = geom.length
+        debut, nd_courant = 0.0, nd_ini
+        for d, ids in coupes:
+            idv = ",".join(ids)
+            if d >= longueur - TOLERANCE_COUPE:  # ouvrage en bout de tronçon
+                d, nd_suivant = longueur, nd_fin
+            else:
+                nd_suivant = f"OUV_{idv}"
+            lignes.append({**base, "id_ouv_av": idv, "nd_amont": nd_courant,
+                           "nd_aval": nd_suivant,
+                           "geometry": substring(geom, debut, d)})
+            debut, nd_courant = d, nd_suivant
+        if longueur - debut > TOLERANCE_COUPE:
+            lignes.append({**base, "id_ouv_av": None, "nd_amont": nd_courant,
+                           "nd_aval": nd_fin,
+                           "geometry": substring(geom, debut, longueur)})
+
+    if ignores:
+        warnings.warn(f"decouper_reseau_ouvrages : {len(ignores)} ouvrage(s) au tout "
+                      f"début de leur tronçon, sans coupure : {ignores}")
+    if non_fusionnes:
+        warnings.warn(f"decouper_reseau_ouvrages : {len(non_fusionnes)} tronçon(s) "
+                      "multi-parties non découpés (géométrie non fusionnable).")
 
     reseau_decoupe = gpd.GeoDataFrame(lignes, geometry="geometry", crs=CRS_PROJET)
     reseau_decoupe["id_segment"] = np.arange(len(reseau_decoupe))
+    reseau_decoupe["longueur"] = reseau_decoupe.geometry.length.round(1)
+    if chemin_bassins is not None and col_vallee_bassin is not None:
+        reseau_decoupe = _attribuer_vallee_segments(
+            reseau_decoupe, chemin_bassins, col_vallee_bassin)
     return reseau_decoupe
 
 
@@ -229,6 +292,10 @@ def _colonnes_shapefile(gdf):
             i += 1
         utilises.add(n)
         nouveaux[c] = n
+    raccourcis = {c: n for c, n in nouveaux.items() if str(c) != n}
+    if raccourcis:
+        warnings.warn(f"Colonnes raccourcies dans le shapefile : {raccourcis}. "
+                      "Les CSV gardent les noms complets.")
     return gdf.rename(columns=nouveaux)
 
 
@@ -236,17 +303,30 @@ def exporter_livrables(stations: gpd.GeoDataFrame,
                        table_biologique: pd.DataFrame,
                        bilan_couverture: pd.DataFrame,
                        reseau_decoupe: gpd.GeoDataFrame,
-                       chemin_dossier_sortie: str) -> None:
-    """Exporte les livrables tabulaires et géographiques du sous-groupe 1."""
-    os.makedirs(chemin_dossier_sortie, exist_ok=True)
+                       chemin_dossier_sortie: str,
+                       encodage_csv: str = "utf-8") -> None:
+    """Exporte les livrables tabulaires et géographiques du sous-groupe 1.
 
-    # CSV (séparateur ; et utf-8-sig pour une ouverture correcte dans Excel FR)
+    Format des CSV (contrat) : séparateur « ; », décimale « . », UTF-8 sans BOM
+    (mettre encodage_csv="utf-8-sig" pour ouvrir directement dans Excel),
+    dates au format AAAA-MM-JJ.
+    """
+    os.makedirs(chemin_dossier_sortie, exist_ok=True)
+    options_csv = dict(sep=";", decimal=".", index=False, encoding=encodage_csv,
+                       date_format="%Y-%m-%d")
+
     table_biologique.to_csv(
-        os.path.join(chemin_dossier_sortie, "table_biologique.csv"),
-        sep=";", index=False, encoding="utf-8-sig")
+        os.path.join(chemin_dossier_sortie, "table_biologique.csv"), **options_csv)
     bilan_couverture.to_csv(
-        os.path.join(chemin_dossier_sortie, "bilan_couverture.csv"),
-        sep=";", index=False, encoding="utf-8-sig")
+        os.path.join(chemin_dossier_sortie, "bilan_couverture.csv"), **options_csv)
+
+    # Une ligne par station, noms de colonnes complets (le shapefile les tronque)
+    st = stations.to_crs(CRS_PROJET)
+    localisation = pd.DataFrame(st.drop(columns="geometry"))
+    localisation["x_l93"] = st.geometry.x.round(1)
+    localisation["y_l93"] = st.geometry.y.round(1)
+    localisation.to_csv(
+        os.path.join(chemin_dossier_sortie, "localisation_stations.csv"), **options_csv)
 
     # Shapefiles en EPSG:2154
     for gdf, nom in [(stations, "stations"), (reseau_decoupe, "reseau_decoupe")]:
@@ -257,3 +337,17 @@ def exporter_livrables(stations: gpd.GeoDataFrame,
         g = _colonnes_shapefile(g)
         g.to_file(os.path.join(chemin_dossier_sortie, f"{nom}.shp"),
                   driver="ESRI Shapefile", encoding="utf-8")
+        
+        
+plt.imshow(plt.imread("figures_test/evolution_IBD.png")); plt.axis("off"); plt.show()
+
+
+
+for f in sorted(glob.glob("figures_test/*.png")):
+    plt.figure(figsize=(12, 4))
+    plt.imshow(plt.imread(f))
+    plt.axis("off")
+    plt.show()
+
+
+
