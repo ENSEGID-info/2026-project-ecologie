@@ -1,7 +1,9 @@
 # Gabriela
+import math
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
 
 
 def charger_debits_station(chemin_fichier) -> pd.Series:
@@ -101,22 +103,55 @@ def tracer_chronique_debits(debits_m3s, chemin_figure, code_station) -> None:
     None
     """
     
-    fig, ax = plt.subplots(figsize=(12, 5))
+    ########fig, ax = plt.subplots(figsize=(12, 5))
 
     # Les NaN créent des "trous" dans la courbe : les jours sans mesure ne sont donc pas reliés
-    ax.plot(debits_m3s.index, debits_m3s.values, linewidth=0.8)
+    #######ax.plot(debits_m3s.index, debits_m3s.values, linewidth=0.8)
+
+    ######ax.set_title(f"Chronique des débits journaliers - Station {code_station}")
+    #####ax.set_xlabel("Date")
+    ####ax.set_ylabel("Débit (m³/s)")
+    ###ax.grid(True, alpha=0.3)
+    
+    ##ax.xaxis.set_major_locator(mdates.MonthLocator(interval=3))
+    #ax.xaxis.set_major_formatter(mdates.DateFormatter("%m/%Y"))
+    
+
+    #fig.autofmt_xdate()  # incline les dates pour les rendre lisibles
+    ##fig.tight_layout()
+
+    #fig.savefig(chemin_figure, dpi=150)
+    
+    
+    intervalle_mois = 6
+    
+    debits = debits_m3s.copy()
+    debits.index = pd.to_datetime(debits.index, utc=True).tz_localize(None)
+    debits = debits.sort_index()
+
+    fig, ax = plt.subplots(figsize=(14, 5))
+    ax.plot(debits.index, debits.values, linewidth=0.6)
 
     ax.set_title(f"Chronique des débits journaliers - Station {code_station}")
-    ax.set_xlabel("Date")
+    ax.set_xlabel("Date (MM/AAAA)")
     ax.set_ylabel("Débit (m³/s)")
     ax.grid(True, alpha=0.3)
 
-    fig.autofmt_xdate()  # incline les dates pour les rendre lisibles
-    fig.tight_layout()
+    # Graduations au 1er janvier et 1er juillet (si intervalle = 6), format MM/AAAA
+    ax.xaxis.set_major_locator(mdates.MonthLocator(interval=intervalle_mois))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%m/%Y"))
+    ax.xaxis.set_minor_locator(mdates.MonthLocator())  # petits traits mensuels
 
+    for label in ax.get_xticklabels():
+        label.set_rotation(45)
+        label.set_ha("right")
+
+    fig.tight_layout()
     fig.savefig(chemin_figure, dpi=150)
-    
-    return 
+    plt.show()
+    plt.close(fig)
+
+    return
     
 
 
@@ -153,13 +188,7 @@ def calculer_debit_specifique(debits_m3s, surface_bassin_km2) -> pd.Series:
     
     
     
-    
-    
-    
-    
-    
-    
-    
+
 
 
 def calculer_regime_mensuel(debits_specifiques_lskm2: pd.Series) -> pd.Series:
@@ -177,21 +206,37 @@ def calculer_regime_mensuel(debits_specifiques_lskm2: pd.Series) -> pd.Series:
     regime_mensuel_lskm2 : pd.Series
         Débit spécifique moyen en L/s/km2 indexé au numéro de mois (janvier=1, février=2...).
     """
-    pass
+    
+    mois = debits_specifiques_lskm2.index.month
+    regime_mensuel_lskm2 = debits_specifiques_lskm2.groupby(mois).mean()
+    regime_mensuel_lskm2.index.name = "mois"
+    
+    
 
+    return regime_mensuel_lskm2.rename("regime_mensuel_lskm2")
+    
+    
 
 
 
 debits_m3s = charger_debits_station("H:\\TD_info\\donnees\\Fichiers_Excel\\Debits\\Debits_station_6142920.csv")
+debits_m3s = charger_debits_station("H:\\TD_info\\donnees\\Fichiers_Excel\\Debits\\Debits_station_6142920.csv")
+debits_m3s.index = pd.to_datetime(debits_m3s.index)
+
+
+
+
+
+
+
 calculer_periode_couverture(debits_m3s)
-tracer_chronique_debits(debits_m3s, "H:\\TD_info\\donnees\\Figures\\Figures_variations_debits_temps", "6142920")
+tracer_chronique_debits(debits_m3s, "H:\\TD_info\\donnees\\Figures\\Figures_variations_debits_temps{code_station}", "6142920")
 debits_specifiques_lskm2 = calculer_debit_specifique(debits_m3s, 418)
 
-print (debits_specifiques_lskm2)
+regime_mensuel_lskm2 = calculer_regime_mensuel(debits_specifiques_lskm2)
 
 
-
-
+print(regime_mensuel_lskm2)
 
 
 
